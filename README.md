@@ -75,6 +75,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 0.9.0 (December 2026)
+
 - Plan: a Target field looks the object up in SIMBAD (Enter or Look up) and fills the declination,
   which stays editable; unknown names and offline lookups leave your number alone.
 - Plan: Camera maker / Sensor format selectors fill sensor width and height from a table (Sony,
