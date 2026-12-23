@@ -74,10 +74,9 @@ def flat_for(job: StackJob) -> Path | None:
 def bright_object(rgb: np.ndarray) -> tuple[float, float, int] | None:
     """Centre (y, x) and size in pixels of the biggest bright object: the planet or the Moon."""
     step = max(1, max(rgb.shape[1:]) // 1000)
-    luma = ndimage.uniform_filter(rgb[:, ::step, ::step].mean(axis=0), 3)
+    # 3x3 median erases isolated hot pixels while keeping tiny planets (~10 px in 4K) at full peak.
+    luma = ndimage.median_filter(rgb[:, ::step, ::step].mean(axis=0), 3)
     # Not the median: a Moon can cover most of the frame, and its median is the surface.
-    # Max (not 99.99th percentile): a tiny planet in 4K is fewer than 0.01% of pixels, while the
-    # 3x3 uniform filter already damps single-pixel hot pixels.
     sky, peak = float(np.percentile(luma, 1)), float(luma.max())
     if peak <= sky:
         return None
