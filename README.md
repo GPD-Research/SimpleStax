@@ -75,6 +75,11 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Planetary & lunar videos (`.mp4`, `.mov`, `.avi`) are pre-extracted with `ffmpeg` and cropped
+  around the planet or Moon per frame before PlanetarySystemStacker, removing untracked drift and
+  handling camera codecs that PSS's OpenCV cannot decode; `.ser` files still go straight to PSS.
+  Temporary TIFFs are deleted afterwards.
+
 ## Version 0.9.0 (December 2026)
 
 - Plan: a Target field looks the object up in SIMBAD (Enter or Look up) and fills the declination,
