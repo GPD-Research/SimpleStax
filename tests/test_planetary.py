@@ -258,6 +258,16 @@ def test_bright_object_finds_the_planet():
     assert abs(cy - 140) < 1.5 and abs(cx - 130) < 1.5 and 34 <= size <= 40
 
 
+def test_bright_object_finds_a_tiny_planet_in_4k():
+    # A ~12 px Saturn in a 4K frame is <0.01% of pixels and would fall below the 99.99th percentile.
+    rgb = np.full((3, 2160, 3840), 8, np.uint8)
+    rgb[:, 900:912, 1700:1712] = 220
+    found = planetary.bright_object(rgb)
+    assert found is not None
+    cy, cx, size = found
+    assert abs(cy - 906) < 6 and abs(cx - 1706) < 6 and size >= 6
+
+
 def test_burst_frames_are_calibrated_cropped_and_centred(tmp_path):
     import tifffile
 

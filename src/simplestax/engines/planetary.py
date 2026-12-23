@@ -76,7 +76,9 @@ def bright_object(rgb: np.ndarray) -> tuple[float, float, int] | None:
     step = max(1, max(rgb.shape[1:]) // 1000)
     luma = ndimage.uniform_filter(rgb[:, ::step, ::step].mean(axis=0), 3)
     # Not the median: a Moon can cover most of the frame, and its median is the surface.
-    sky, peak = float(np.percentile(luma, 1)), float(np.percentile(luma, 99.99))
+    # Max (not 99.99th percentile): a tiny planet in 4K is fewer than 0.01% of pixels, while the
+    # 3x3 uniform filter already damps single-pixel hot pixels.
+    sky, peak = float(np.percentile(luma, 1)), float(luma.max())
     if peak <= sky:
         return None
     labels, count = ndimage.label(luma > sky + 0.25 * (peak - sky))
