@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import traceback
 from collections.abc import Callable
 from pathlib import Path
@@ -239,65 +240,68 @@ def prepare_video(
         raise EngineError("Pre-extracting video frames needs ffmpeg (sudo apt install ffmpeg).")
     width, height, total = probe_video(path, ffprobe)
     folder.mkdir(parents=True, exist_ok=True)
-    process = subprocess.Popen(
-        [
-            ffmpeg,
-            "-v",
-            "error",
-            "-noautorotate",
-            "-i",
-            str(path),
-            "-map",
-            "0:v:0",
-            "-vsync",
-            "0",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    assert process.stdout is not None and process.stderr is not None
     frame_bytes = width * height * 3
     side: tuple[int, int] | None = None
     index = kept = blank = 0
-    try:
-        while True:
-            raw = _read_exact(process.stdout, frame_bytes)
-            if len(raw) < frame_bytes:
-                break
-            if total:
-                progress(
-                    min(index / total, 1.0), f"{path.name}: extracting frame {index + 1}/{total}"
+    with tempfile.TemporaryFile() as err_file:
+        process = subprocess.Popen(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-noautorotate",
+                "-i",
+                str(path),
+                "-map",
+                "0:v:0",
+                "-vsync",
+                "0",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=err_file,
+        )
+        assert process.stdout is not None
+        try:
+            while True:
+                raw = _read_exact(process.stdout, frame_bytes)
+                if len(raw) < frame_bytes:
+                    break
+                if total:
+                    progress(
+                        min(index / total, 1.0),
+                        f"{path.name}: extracting frame {index + 1}/{total}",
+                    )
+                else:
+                    progress(
+                        min(0.95, index / (index + 100)),
+                        f"{path.name}: extracting frame {index + 1}",
+                    )
+                index += 1
+                hwc = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
+                rgb = np.moveaxis(hwc, -1, 0)
+                found = bright_object(rgb)
+                if found is None:
+                    blank += 1
+                    continue
+                if side is None:
+                    side = crop_size(found[2], (height, width))
+                window = crop(rgb, found[:2], side)
+                tifffile.imwrite(
+                    folder / f"{kept:05d}.tif",
+                    np.ascontiguousarray(np.moveaxis(window, 0, -1)),
+                    photometric="rgb",
                 )
-            else:
-                progress(
-                    min(0.95, index / (index + 100)), f"{path.name}: extracting frame {index + 1}"
-                )
-            index += 1
-            hwc = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
-            rgb = np.moveaxis(hwc, -1, 0)
-            found = bright_object(rgb)
-            if found is None:
-                blank += 1
-                continue
-            if side is None:
-                side = crop_size(found[2], (height, width))
-            window = crop(rgb, found[:2], side)
-            tifffile.imwrite(
-                folder / f"{kept:05d}.tif",
-                np.ascontiguousarray(np.moveaxis(window, 0, -1)),
-                photometric="rgb",
-            )
-            kept += 1
-    finally:
-        process.stdout.close()
-        stderr = process.stderr.read().decode(errors="replace").strip()
-        process.stderr.close()
-        returncode = process.wait()
+                kept += 1
+        finally:
+            process.stdout.close()
+            returncode = process.wait()
+            err_file.seek(0)
+            stderr = err_file.read().decode(errors="replace").strip()
     if returncode != 0 and kept < 2:
         raise EngineError(f"ffmpeg couldn't decode {path.name}: {stderr[-300:] or 'unknown error'}")
     if kept < 2:
