@@ -74,10 +74,14 @@ def flat_for(job: StackJob) -> Path | None:
 def bright_object(rgb: np.ndarray) -> tuple[float, float, int] | None:
     """Centre (y, x) and size in pixels of the biggest bright object: the planet or the Moon."""
     step = max(1, max(rgb.shape[1:]) // 1000)
-    # 3x3 median erases isolated hot pixels while keeping tiny planets (~10 px in 4K) at full peak.
-    luma = ndimage.median_filter(rgb[:, ::step, ::step].mean(axis=0), 3)
+    luma = ndimage.uniform_filter(rgb[:, ::step, ::step].mean(axis=0), 3)
+    flat = luma.ravel()
     # Not the median: a Moon can cover most of the frame, and its median is the surface.
-    sky, peak = float(np.percentile(luma, 1)), float(luma.max())
+    # 10th brightest sample skips a single saturated hot pixel's 3x3 box (9 samples) while still
+    # landing inside a tiny planet (~10 px in 4K) or a thin crescent.
+    k = min(10, flat.size)
+    sky = float(np.percentile(flat, 1))
+    peak = float(np.partition(flat, flat.size - k)[-k])
     if peak <= sky:
         return None
     labels, count = ndimage.label(luma > sky + 0.25 * (peak - sky))

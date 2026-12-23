@@ -269,14 +269,23 @@ def test_bright_object_finds_the_planet():
 
 def test_bright_object_finds_a_tiny_planet_in_4k():
     # A ~12 px Saturn in a 4K frame is <0.01% of pixels and would fall below the 99.99th percentile.
-    # A saturated corner hot pixel must not hide a fainter planet.
-    rgb = np.full((3, 2160, 3840), 8, np.uint8)
-    rgb[:, 900:912, 1700:1712] = 60
-    rgb[:, 0:3, 0:3] = 255
+    # A saturated hot pixel must not hide a fainter planet.
+    rgb = np.full((3, 2160, 3840), 500.0, np.float32)
+    rgb[:, 900:912, 1700:1712] = 650.0
+    rgb[:, 0, 0] = 16383.0
     found = planetary.bright_object(rgb)
     assert found is not None
     cy, cx, size = found
     assert abs(cy - 906) < 6 and abs(cx - 1706) < 6 and size >= 6
+
+
+def test_bright_object_finds_a_thin_crescent_in_4k():
+    rgb = np.full((3, 2160, 3840), 8, np.uint8)
+    rgb[:, 600:645:3, 1200:1203] = 200
+    found = planetary.bright_object(rgb)
+    assert found is not None
+    cy, cx, _size = found
+    assert abs(cy - 621) < 6 and abs(cx - 1201) < 6
 
 
 def test_burst_frames_are_calibrated_cropped_and_centred(tmp_path):
