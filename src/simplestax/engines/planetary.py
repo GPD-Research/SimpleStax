@@ -247,6 +247,8 @@ def prepare_video(
             "-noautorotate",
             "-i",
             str(path),
+            "-map",
+            "0:v:0",
             "-f",
             "rawvideo",
             "-pix_fmt",
