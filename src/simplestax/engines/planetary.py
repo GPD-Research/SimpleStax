@@ -249,6 +249,8 @@ def prepare_video(
             str(path),
             "-map",
             "0:v:0",
+            "-vsync",
+            "0",
             "-f",
             "rawvideo",
             "-pix_fmt",
