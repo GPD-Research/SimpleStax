@@ -163,8 +163,18 @@ def _parse_rate(text: str) -> float | None:
     return value if value > 0 else None
 
 
-def probe_video(path: Path, ffprobe: str | None = None) -> tuple[int, int, int | None]:
-    """Return (width, height, total_frames_or_None) for the first video stream via ffprobe."""
+def _pick_video_stream(streams: list[dict]) -> dict:
+    """Pick the default non-thumbnail video stream, falling back to the first video stream."""
+    regular = [s for s in streams if not s.get("disposition", {}).get("attached_pic")]
+    candidates = regular or streams
+    for stream in candidates:
+        if stream.get("disposition", {}).get("default"):
+            return stream
+    return candidates[0]
+
+
+def probe_video(path: Path, ffprobe: str | None = None) -> tuple[int, int, int | None, int]:
+    """Return (width, height, total_frames_or_None, stream_index) for the main video stream."""
     ffprobe = ffprobe or shutil.which("ffprobe")
     if ffprobe is None:
         raise EngineError("Pre-extracting video frames needs ffmpeg (sudo apt install ffmpeg).")
@@ -174,9 +184,10 @@ def probe_video(path: Path, ffprobe: str | None = None) -> tuple[int, int, int |
             "-v",
             "error",
             "-select_streams",
-            "v:0",
+            "v",
             "-show_entries",
-            "stream=width,height,nb_frames,avg_frame_rate,r_frame_rate,duration",
+            "stream=index,width,height,nb_frames,avg_frame_rate,r_frame_rate,duration"
+            ":stream_disposition=default,attached_pic",
             "-show_entries",
             "format=duration",
             "-of",
@@ -191,8 +202,9 @@ def probe_video(path: Path, ffprobe: str | None = None) -> tuple[int, int, int |
         raise EngineError(f"ffprobe couldn't read {path.name}: {detail or 'unknown error'}")
     try:
         data = json.loads(done.stdout)
-        stream = data["streams"][0]
+        stream = _pick_video_stream(data["streams"])
         width, height = int(stream["width"]), int(stream["height"])
+        stream_index = int(stream["index"])
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise EngineError(f"ffprobe found no video stream in {path.name}") from error
     if width <= 0 or height <= 0:
@@ -212,7 +224,7 @@ def probe_video(path: Path, ffprobe: str | None = None) -> tuple[int, int, int |
             duration = 0.0
         if duration > 0 and fps:
             total = max(1, round(duration * fps))
-    return width, height, total
+    return width, height, total, stream_index
 
 
 def _read_exact(stream, size: int) -> bytes:
@@ -239,7 +251,7 @@ def prepare_video(
     ffmpeg = ffmpeg or shutil.which("ffmpeg")
     if ffmpeg is None:
         raise EngineError("Pre-extracting video frames needs ffmpeg (sudo apt install ffmpeg).")
-    width, height, total = probe_video(path, ffprobe)
+    width, height, total, stream_index = probe_video(path, ffprobe)
     folder.mkdir(parents=True, exist_ok=True)
     frame_bytes = width * height * 3
     side: tuple[int, int] | None = None
@@ -254,7 +266,7 @@ def prepare_video(
                 "-i",
                 str(path),
                 "-map",
-                "0:v:0",
+                f"0:{stream_index}",
                 "-vsync",
                 "0",
                 "-f",

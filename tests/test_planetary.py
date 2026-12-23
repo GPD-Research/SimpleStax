@@ -186,6 +186,15 @@ def test_prepare_video_without_ffmpeg_explains_how_to_install(tmp_path, monkeypa
         raise AssertionError("expected an EngineError")
 
 
+def test_pick_video_stream_prefers_default_non_thumbnail_track():
+    streams = [
+        {"index": 0, "disposition": {"default": 0, "attached_pic": 1}},
+        {"index": 1, "disposition": {"default": 0, "attached_pic": 0}},
+        {"index": 2, "disposition": {"default": 1, "attached_pic": 0}},
+    ]
+    assert planetary._pick_video_stream(streams)["index"] == 2
+
+
 def test_engine_without_pss_says_how_to_get_it(tmp_path, monkeypatch):
     monkeypatch.setenv(pss.ENV_OVERRIDE, str(tmp_path / "missing"))
     lines: list[str] = []
