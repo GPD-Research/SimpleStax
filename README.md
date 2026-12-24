@@ -75,6 +75,11 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Planetary & lunar videos (`.mp4`, `.mov`, `.avi`) are pre-extracted with `ffmpeg` and cropped
+  around the planet or Moon per frame before PlanetarySystemStacker, removing untracked drift and
+  handling camera codecs that PSS's OpenCV cannot decode; `.ser` files still go straight to PSS.
+  Temporary TIFFs are deleted afterwards.
+
 ## Version 0.10.0 (December 2026)
 
 - Moon HDR workflow. A separate **Moon HDR** subject aligns exposure-bracketed RAW stills

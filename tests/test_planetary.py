@@ -75,28 +75,124 @@ def test_read_fits_reads_pss_16_bit_the_right_way_up(tmp_path):
 
 def test_engine_stacks_each_video_and_saves_it_for_finish(tmp_path, monkeypatch):
     fake_pss(tmp_path, monkeypatch)
+    extracted: list[str] = []
+
+    def fake_extract(src: Path, folder: Path, progress) -> list[list[str]]:
+        extracted.append(src.name)
+        folder.mkdir(parents=True, exist_ok=True)
+        progress(0.5, f"{src.name}: extracting frame 1/2")
+        return []
+
     messages: list[dict] = []
-    result = planetary.run(job(tmp_path, "jup1.avi", "jup2.mp4"), messages.append)
+    result = planetary.run(
+        job(tmp_path, "jup1.ser", "jup2.mp4"), messages.append, extract_video=fake_extract
+    )
+    assert extracted == ["jup2.mp4"]  # .ser goes straight to PSS; .mp4 is pre-extracted
     assert result["engine"] == "planetary" and result["stacked"] == 2
     assert [Path(s["fits"]).name for s in result["stacks"]] == ["stack.fits", "stack_2.fits"]
-    for name in ("stack.fits", "stack.tif", "stack_preview.png", "jup1_pss.fits"):
+    for name in ("stack.fits", "stack.tif", "stack_preview.png", "jup1_pss.fits", "jup2_pss.fits"):
         assert (tmp_path / "out" / name).exists()
     assert not (tmp_path / "jup1_pss.fits").exists()  # moved out of the library
+    assert not any(p.name.startswith("pss-frames-") for p in (tmp_path / "out").iterdir())
     rgb = read_fits(Path(result["fits"]))
     assert np.isclose(float(rgb[0, 30, 40]), 50600 / 65535)
     progress = [m["progress"] for m in messages]
     assert progress == sorted(progress) and progress[-1] == 1.0
+    assert any("extracting frame 1/2" in m["message"] for m in messages)
     assert any("aligning all frames" in m["message"] for m in messages)
 
 
 def test_engine_reports_failed_videos(tmp_path, monkeypatch):
     fake_pss(tmp_path, monkeypatch, fail=True)
     try:
-        planetary.run(job(tmp_path, "bad.avi"), lambda m: None)
+        planetary.run(job(tmp_path, "bad.ser"), lambda m: None)
     except planetary.EngineError as error:
         assert "bad" in str(error) or "PSS" in str(error)
     else:
         raise AssertionError("expected an EngineError")
+
+
+def test_prepare_video_decodes_and_centres_drifting_frames_with_ffmpeg(tmp_path):
+    import shutil
+    import subprocess
+
+    import pytest
+    import tifffile
+
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        pytest.skip("ffmpeg/ffprobe not installed")
+
+    # Build a 4-frame 320x240 MP4 with a bright crescent drifting across the frame.
+    h, w = 240, 320
+    yy, xx = np.mgrid[0:h, 0:w]
+    frames = bytearray()
+    for i in range(4):
+        cy, cx = 110 + 8 * i, 130 + 12 * i
+        disc_mask = np.hypot(yy - cy, xx - cx) < 22
+        crescent = disc_mask & (xx >= cx)
+        frame = np.full((h, w, 3), 8, np.uint8)
+        frame[crescent] = (210, 205, 195)
+        frames.extend(frame.tobytes())
+
+    video = tmp_path / "moon.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            f"{w}x{h}",
+            "-r",
+            "24",
+            "-i",
+            "-",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(video),
+        ],
+        input=bytes(frames),
+        check=True,
+    )
+
+    seen: list[tuple[float, str]] = []
+    skipped = planetary.prepare_video(video, tmp_path / "frames", lambda f, m: seen.append((f, m)))
+    assert skipped == []
+    written = sorted((tmp_path / "frames").iterdir())
+    assert len(written) == 4
+    assert [f for f, _ in seen] == sorted(f for f, _ in seen)
+    assert any("extracting frame 1/4" in m for _, m in seen)
+    for path in written:
+        img = tifffile.imread(path)
+        assert img.shape == (128, 128, 3) and img.dtype == np.uint8
+        assert img[64, 64].mean() > 150 and img[2, 2].mean() < 30  # centred, dark sky
+
+
+def test_prepare_video_without_ffmpeg_explains_how_to_install(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda _name: None)
+    video = tmp_path / "moon.mp4"
+    video.write_bytes(b"video")
+    try:
+        planetary.prepare_video(video, tmp_path / "frames", lambda f, m: None)
+    except planetary.EngineError as error:
+        assert "ffmpeg" in str(error)
+    else:
+        raise AssertionError("expected an EngineError")
+
+
+def test_pick_video_stream_prefers_default_non_thumbnail_track():
+    streams = [
+        {"index": 0, "disposition": {"default": 0, "attached_pic": 1}},
+        {"index": 1, "disposition": {"default": 0, "attached_pic": 0}},
+        {"index": 2, "disposition": {"default": 1, "attached_pic": 0}},
+    ]
+    assert planetary._pick_video_stream(streams)["index"] == 2
 
 
 def test_engine_without_pss_says_how_to_get_it(tmp_path, monkeypatch):
@@ -169,6 +265,27 @@ def test_bright_object_finds_the_planet():
     rgb = demosaic(raw_planet(dy=20, dx=-30).data - 512, PATTERN)
     cy, cx, size = planetary.bright_object(rgb)
     assert abs(cy - 140) < 1.5 and abs(cx - 130) < 1.5 and 34 <= size <= 40
+
+
+def test_bright_object_finds_a_tiny_planet_in_4k():
+    # A ~12 px Saturn in a 4K frame is <0.01% of pixels and would fall below the 99.99th percentile.
+    # A saturated hot pixel must not hide a fainter planet.
+    rgb = np.full((3, 2160, 3840), 500.0, np.float32)
+    rgb[:, 900:912, 1700:1712] = 650.0
+    rgb[:, 0, 0] = 16383.0
+    found = planetary.bright_object(rgb)
+    assert found is not None
+    cy, cx, size = found
+    assert abs(cy - 906) < 6 and abs(cx - 1706) < 6 and size >= 6
+
+
+def test_bright_object_finds_a_thin_crescent_in_4k():
+    rgb = np.full((3, 2160, 3840), 8, np.uint8)
+    rgb[:, 600:645:3, 1200:1203] = 200
+    found = planetary.bright_object(rgb)
+    assert found is not None
+    cy, cx, _size = found
+    assert abs(cy - 621) < 6 and abs(cx - 1201) < 6
 
 
 def test_burst_frames_are_calibrated_cropped_and_centred(tmp_path):

@@ -1,7 +1,8 @@
 """
 Planetary engine: each video, and each night's RAW burst, is stacked by PlanetarySystemStacker,
-then saved the same way as a deep-sky stack so Finish can pick it up. RAW bursts are calibrated
-here on the CFA grid first (PSS can't read RAW), cropped around the object and passed as TIFFs.
+then saved the same way as a deep-sky stack so Finish can pick it up. Container videos (.avi,
+.mov, .mp4) are decoded with ffmpeg and cropped around the object per frame to remove drift;
+RAW bursts are calibrated on the CFA grid and cropped the same way. .ser videos go straight to PSS.
 
 PSS runs as its own process from its own virtual environment (see `pss.py`); this module only
 reads and writes images. `simplestax --engine planetary job.json` runs a stack and
@@ -15,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import traceback
 from collections.abc import Callable
 from pathlib import Path
@@ -31,6 +33,8 @@ from simplestax.output import read_fits, write_fits, write_png, write_tiff16
 from simplestax.stacking import StackJob
 
 Emit = Callable[[dict], None]
+VideoExtractor = Callable[[Path, Path, Callable[[float, str], None]], list[list[str]]]
+EXTRACT_VIDEO_SUFFIXES = (".avi", ".mov", ".mp4")
 PREVIEW_WIDTH = 720
 CROP_MARGIN = 1.6  # crop side as a multiple of the planet's or Moon's size
 MIN_CROP = 128
@@ -71,8 +75,13 @@ def bright_object(rgb: np.ndarray) -> tuple[float, float, int] | None:
     """Centre (y, x) and size in pixels of the biggest bright object: the planet or the Moon."""
     step = max(1, max(rgb.shape[1:]) // 1000)
     luma = ndimage.uniform_filter(rgb[:, ::step, ::step].mean(axis=0), 3)
+    flat = luma.ravel()
     # Not the median: a Moon can cover most of the frame, and its median is the surface.
-    sky, peak = float(np.percentile(luma, 1)), float(np.percentile(luma, 99.99))
+    # 10th brightest sample skips a single saturated hot pixel's 3x3 box (9 samples) while still
+    # landing inside a tiny planet (~10 px in 4K) or a thin crescent.
+    k = min(10, flat.size)
+    sky = float(np.percentile(flat, 1))
+    peak = float(np.partition(flat, flat.size - k)[-k])
     if peak <= sky:
         return None
     labels, count = ndimage.label(luma > sky + 0.25 * (peak - sky))
@@ -143,6 +152,180 @@ def prepare_burst(
     return colour, skipped
 
 
+def _parse_rate(text: str) -> float | None:
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        if "/" in text:
+            top, bottom = text.split("/", 1)
+            value = float(top) / float(bottom)
+        else:
+            value = float(text)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return value if value > 0 else None
+
+
+def _pick_video_stream(streams: list[dict]) -> dict:
+    """Pick the default non-thumbnail video stream, falling back to the first video stream."""
+    regular = [s for s in streams if not s.get("disposition", {}).get("attached_pic")]
+    candidates = regular or streams
+    for stream in candidates:
+        if stream.get("disposition", {}).get("default"):
+            return stream
+    return candidates[0]
+
+
+def probe_video(path: Path, ffprobe: str | None = None) -> tuple[int, int, int | None, int]:
+    """Return (width, height, total_frames_or_None, stream_index) for the main video stream."""
+    ffprobe = ffprobe or shutil.which("ffprobe")
+    if ffprobe is None:
+        raise EngineError("Pre-extracting video frames needs ffmpeg (sudo apt install ffmpeg).")
+    done = subprocess.run(
+        [
+            ffprobe,
+            "-v",
+            "error",
+            "-select_streams",
+            "v",
+            "-show_entries",
+            "stream=index,width,height,nb_frames,avg_frame_rate,r_frame_rate,duration"
+            ":stream_disposition=default,attached_pic",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "json",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode != 0:
+        detail = (done.stderr or done.stdout).strip()[-300:]
+        raise EngineError(f"ffprobe couldn't read {path.name}: {detail or 'unknown error'}")
+    try:
+        data = json.loads(done.stdout)
+        stream = _pick_video_stream(data["streams"])
+        width, height = int(stream["width"]), int(stream["height"])
+        stream_index = int(stream["index"])
+    except (ValueError, KeyError, IndexError, TypeError) as error:
+        raise EngineError(f"ffprobe found no video stream in {path.name}") from error
+    if width <= 0 or height <= 0:
+        raise EngineError(f"ffprobe reported invalid dimensions for {path.name}")
+    total: int | None = None
+    raw_frames = stream.get("nb_frames")
+    if raw_frames is not None and str(raw_frames).isdigit() and int(raw_frames) > 0:
+        total = int(raw_frames)
+    else:
+        raw_dur = stream.get("duration") or data.get("format", {}).get("duration")
+        fps = _parse_rate(str(stream.get("avg_frame_rate", ""))) or _parse_rate(
+            str(stream.get("r_frame_rate", ""))
+        )
+        try:
+            duration = float(raw_dur) if raw_dur is not None else 0.0
+        except ValueError:
+            duration = 0.0
+        if duration > 0 and fps:
+            total = max(1, round(duration * fps))
+    return width, height, total, stream_index
+
+
+def _read_exact(stream, size: int) -> bytes:
+    chunks: list[bytes] = []
+    remaining = size
+    while remaining > 0:
+        chunk = stream.read(remaining)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def prepare_video(
+    path: Path,
+    folder: Path,
+    progress: Callable[[float, str], None],
+    ffmpeg: str | None = None,
+    ffprobe: str | None = None,
+) -> list[list[str]]:
+    """Decode a container video with ffmpeg, centre and crop each frame around the planet or Moon,
+    and write 8-bit RGB TIFFs for PSS. Returns any skipped-frame notices."""
+    ffmpeg = ffmpeg or shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise EngineError("Pre-extracting video frames needs ffmpeg (sudo apt install ffmpeg).")
+    width, height, total, stream_index = probe_video(path, ffprobe)
+    folder.mkdir(parents=True, exist_ok=True)
+    frame_bytes = width * height * 3
+    side: tuple[int, int] | None = None
+    index = kept = blank = 0
+    with tempfile.TemporaryFile() as err_file:
+        process = subprocess.Popen(
+            [
+                ffmpeg,
+                "-v",
+                "error",
+                "-noautorotate",
+                "-i",
+                str(path),
+                "-map",
+                f"0:{stream_index}",
+                "-vsync",
+                "0",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=err_file,
+        )
+        assert process.stdout is not None
+        try:
+            while True:
+                raw = _read_exact(process.stdout, frame_bytes)
+                if len(raw) < frame_bytes:
+                    break
+                if total:
+                    progress(
+                        min(index / total, 1.0),
+                        f"{path.name}: extracting frame {index + 1}/{total}",
+                    )
+                else:
+                    progress(
+                        min(0.95, index / (index + 100)),
+                        f"{path.name}: extracting frame {index + 1}",
+                    )
+                index += 1
+                hwc = np.frombuffer(raw, np.uint8).reshape(height, width, 3)
+                rgb = np.moveaxis(hwc, -1, 0)
+                found = bright_object(rgb)
+                if found is None:
+                    blank += 1
+                    continue
+                if side is None:
+                    side = crop_size(found[2], (height, width))
+                window = crop(rgb, found[:2], side)
+                tifffile.imwrite(
+                    folder / f"{kept:05d}.tif",
+                    np.ascontiguousarray(np.moveaxis(window, 0, -1)),
+                    photometric="rgb",
+                )
+                kept += 1
+        finally:
+            process.stdout.close()
+            returncode = process.wait()
+            err_file.seek(0)
+            stderr = err_file.read().decode(errors="replace").strip()
+    if returncode != 0 and kept < 2:
+        raise EngineError(f"ffmpeg couldn't decode {path.name}: {stderr[-300:] or 'unknown error'}")
+    if kept < 2:
+        raise EngineError(f"{path.name} needs at least two frames that show the planet or Moon")
+    return [[path.name, f"{blank} frame(s) skipped (no planet or Moon found)"]] if blank else []
+
+
 def read_stack(path: Path) -> np.ndarray:
     """A PSS 16-bit FITS as (3, H, W) float on 0..1."""
     return np.ascontiguousarray(read_fits(path), np.float32) / 65535.0
@@ -161,7 +344,11 @@ def save(out: Path, name: str, rgb: np.ndarray, subject: str) -> dict:
 
 
 def run(
-    job: StackJob, emit: Emit, executable: str | None = None, reader: Reader = read_cfa
+    job: StackJob,
+    emit: Emit,
+    executable: str | None = None,
+    reader: Reader = read_cfa,
+    extract_video: VideoExtractor = prepare_video,
 ) -> dict:
     executable = executable or pss.find_executable()
     if executable is None:
@@ -187,8 +374,18 @@ def run(
             emit({"progress": round((i + fraction) / len(units), 4), "message": message})
 
         colour, work = None, None
-        if isinstance(unit, Path):
-            source, pss_flat, share = unit, flat, 0.0
+        if isinstance(unit, Path) and unit.suffix.lower() in EXTRACT_VIDEO_SUFFIXES:
+            work = out / f"pss-frames-{i}-{unit.stem}".replace(".", "-")
+            share = 0.5
+            try:
+                skipped += extract_video(unit, work, lambda f, m: progress(0.5 * f, m))
+            except EngineError as error:
+                shutil.rmtree(work, ignore_errors=True)
+                skipped.append([label, str(error)])
+                continue
+            source, pss_flat, move_stem = work, None, unit.stem
+        elif isinstance(unit, Path):
+            source, pss_flat, share, move_stem = unit, flat, 0.0, unit.stem
         else:
             group, raws = unit
             work = out / f"pss-frames-{group.night}".replace(".", "-")
@@ -202,7 +399,7 @@ def run(
                 raws, masters, reader, work, lambda f, m: progress(0.5 * f, m)
             )
             skipped += left_out
-            source, pss_flat = work, None  # calibrated already, on the CFA grid
+            source, pss_flat, move_stem = work, None, work.stem  # calibrated already, on CFA grid
         progress(share, f"{label}: starting PSS")
         made = pss.output_path(source, "fits")
         made.unlink(missing_ok=True)
@@ -238,7 +435,7 @@ def run(
             rgb = np.einsum("ij,jhw->ihw", colour, rgb, dtype=np.float32)
         name = "stack" if not stacks else f"stack_{len(stacks) + 1}"
         stacks.append({"video": label, **save(out, name, rgb, job.subject)})
-        shutil.move(made, out / f"{source.stem}_pss.fits")
+        shutil.move(made, out / f"{move_stem}_pss.fits")
         progress(1.0, f"{label}: saved")
     if not stacks:
         raise EngineError("PSS couldn't stack any of them: " + "; ".join(s[1] for s in skipped))
