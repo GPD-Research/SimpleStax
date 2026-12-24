@@ -156,3 +156,70 @@ def test_run_requires_at_least_two_raws(tmp_path):
     job = StackJob([FrameGroup("2026-12-24", [str(p)])], str(tmp_path / "out"), subject="moon")
     with pytest.raises(lunar_hdr.EngineError, match="at least two RAW"):
         lunar_hdr.run(job, lambda _m: None)
+
+
+def test_flat_correction_does_not_hide_sensor_clipping(tmp_path):
+    # A bright-centre flat (>1.0 at the Moon, <1.0 at the corners) divides the Moon down after
+    # calibration; pre-flat saturation detection must still reject the clipped long exposure.
+    h, w = 200, 240
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    flat_profile = np.clip(1.6 - 0.9 * (np.hypot(yy - h / 2, xx - w / 2) / 140.0) ** 2, 0.5, 1.6)
+    flat_dn = 512.0 + flat_profile * 5000.0
+    flat_frame = CfaFrame(
+        flat_dn.astype(np.float32),
+        PATTERN,
+        np.full((2, 2), 512.0, np.float32),
+        16383.0,
+        np.ones(3, np.float32),
+    )
+    frames = {
+        "short.ARW": _bracket_raw(0.001),
+        "long.ARW": _bracket_raw(0.016),  # clips sunlit crescent at 16383 DN before flat division
+        "flat.ARW": flat_frame,
+    }
+    infos = {
+        "short.ARW": FrameInfo(exposure_s=0.001, iso=100),
+        "long.ARW": FrameInfo(exposure_s=0.016, iso=100),
+    }
+    for name in frames:
+        (tmp_path / name).write_bytes(b"raw")
+    group = FrameGroup(
+        "2026-12-24",
+        [str(tmp_path / "short.ARW"), str(tmp_path / "long.ARW")],
+        flats=[str(tmp_path / "flat.ARW")],
+    )
+    job = StackJob([group], str(tmp_path / "out"), subject="moon")
+    result = lunar_hdr.run(
+        job,
+        lambda _m: None,
+        reader=lambda p: frames[p.name],
+        info_reader=lambda p: infos[p.name],
+    )
+    hdr = read_fits(Path(result["fits"]))
+    # Sunlit crescent keeps its true ~24:1 ratio over earthshine (not compressed by clipped long).
+    sunlit = float(hdr[:, 100, 145].mean())
+    earthshine = float(hdr[:, 100, 95].mean())
+    assert 0.025 < earthshine / sunlit < 0.065
+
+
+def test_missing_exif_scale_uses_unsaturated_earthshine(tmp_path):
+    # Long exposure clips the sunlit crescent completely; missing-EXIF scale must still recover
+    # the 4× ratio from unsaturated earthshine rather than underestimating from clipped pixels.
+    frames = {"mid.ARW": _bracket_raw(0.004), "long.ARW": _bracket_raw(0.016)}
+    lights = []
+    for name in frames:
+        p = tmp_path / name
+        p.write_bytes(b"raw")
+        lights.append(str(p))
+    job = StackJob([FrameGroup("2026-12-24", lights)], str(tmp_path / "out"), subject="moon")
+    result = lunar_hdr.run(
+        job,
+        lambda _m: None,
+        reader=lambda p: frames[p.name],
+        info_reader=lambda _p: FrameInfo(),
+    )
+    assert result["ev_span"] == pytest.approx(2.0, abs=0.2)
+    hdr = read_fits(Path(result["fits"]))
+    sunlit = float(hdr[:, 100, 145].mean())
+    earthshine = float(hdr[:, 100, 95].mean())
+    assert 0.025 < earthshine / sunlit < 0.065

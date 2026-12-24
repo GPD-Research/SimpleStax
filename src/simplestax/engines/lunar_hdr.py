@@ -17,11 +17,11 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from simplestax.cfa import UnsupportedSensor, demosaic, read_cfa
+from simplestax.cfa import CfaFrame, UnsupportedSensor, demosaic, read_cfa, tiled
 from simplestax.engines.deepsky import Reader, build_masters, calibrate
 from simplestax.frames import RAW_SUFFIXES, FrameInfo, read_info
 from simplestax.output import write_fits, write_png, write_tiff16
-from simplestax.stacking import StackJob
+from simplestax.stacking import FrameGroup, StackJob
 
 Emit = Callable[[dict], None]
 InfoReader = Callable[[Path], FrameInfo]
@@ -91,14 +91,27 @@ def estimate_shift(ref: np.ndarray, mov: np.ndarray) -> tuple[float, float]:
     return actual_dy + ry, actual_dx + rx
 
 
-def _shift_rgb(rgb: np.ndarray, dy: float, dx: float) -> tuple[np.ndarray, np.ndarray]:
-    shifted = np.stack(
+def _raw_saturation(frame: CfaFrame) -> np.ndarray:
+    """(H, W) pre-calibration sensor saturation [0..1], dilated 3×3 to cover Bayer neighbours."""
+    black = tiled(frame.black, frame.shape)
+    headroom = max(frame.white - float(frame.black.mean()), 1.0)
+    raw_sat = np.clip((frame.data - black) / headroom, 0.0, 1.0).astype(np.float32)
+    return ndimage.maximum_filter(raw_sat, size=3)
+
+
+def _shift_frame(
+    rgb: np.ndarray, sat: np.ndarray, dy: float, dx: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    shifted_rgb = np.stack(
         [ndimage.shift(rgb[c], (dy, dx), order=1, mode="constant", cval=0.0) for c in range(3)]
     ).astype(np.float32)
+    shifted_sat = ndimage.shift(sat, (dy, dx), order=1, mode="constant", cval=1.0).astype(
+        np.float32
+    )
     mask = ndimage.shift(
         np.ones(rgb.shape[1:], np.float32), (dy, dx), order=0, mode="constant", cval=0.0
     )
-    return shifted, mask
+    return shifted_rgb, shifted_sat, mask
 
 
 def _relative_scale(info: FrameInfo, ref_info: FrameInfo) -> float | None:
@@ -108,21 +121,43 @@ def _relative_scale(info: FrameInfo, ref_info: FrameInfo) -> float | None:
     return float((info.exposure_s / ref_info.exposure_s) * iso_ratio)
 
 
-def _estimate_scale_from_pixels(ref: np.ndarray, mov: np.ndarray, mask: np.ndarray) -> float:
+def _estimate_scale_from_pixels(
+    ref: np.ndarray,
+    mov: np.ndarray,
+    ref_sat: np.ndarray,
+    mov_sat: np.ndarray,
+    mask: np.ndarray,
+) -> float:
     ref_l = ref.mean(axis=0)
     mov_l = mov.mean(axis=0)
-    good = (mask > 0.5) & (ref_l > 0.05) & (ref_l < 0.7) & (mov_l > 0.05) & (mov_l < 0.7)
+    good = (
+        (mask > 0.5) & (ref_l > 0.01) & (mov_l > 0.01) & (ref_sat < CLIP_LOW) & (mov_sat < CLIP_LOW)
+    )
     if int(good.sum()) < 100:
         return 1.0
     ratio = float(np.median(mov_l[good] / ref_l[good]))
     return ratio if ratio > 0 else 1.0
 
 
+def _accumulate(
+    num: np.ndarray,
+    den: np.ndarray,
+    rgb: np.ndarray,
+    sat: np.ndarray,
+    scale: float,
+    mask: np.ndarray | float = 1.0,
+) -> None:
+    unsat = np.clip((CLIP_HIGH - sat) / (CLIP_HIGH - CLIP_LOW), 0.0, 1.0)
+    weight = (unsat * mask * (scale**2)).astype(np.float64)
+    num += (rgb.astype(np.float64) / scale) * weight[None]
+    den += weight
+
+
 def merge_hdr(
     frames: list[np.ndarray],
     scales: list[float],
     masks: list[np.ndarray] | None = None,
-    ceilings: list[np.ndarray] | None = None,
+    saturations: list[np.ndarray] | None = None,
 ) -> np.ndarray:
     """Merge aligned linear RGB frames with relative exposures `scales` into linear HDR."""
     if not frames:
@@ -133,13 +168,9 @@ def merge_hdr(
     shortest_idx = int(np.argmin(scales))
     fallback = frames[shortest_idx].astype(np.float64) / max(scales[shortest_idx], 1e-6)
     for i, (rgb, scale) in enumerate(zip(frames, scales, strict=True)):
-        ceiling = ceilings[i][:, None, None] if ceilings is not None else 1.0
-        peak = np.max(rgb / np.maximum(ceiling, 1e-6), axis=0)
-        unsat = np.clip((CLIP_HIGH - peak) / (CLIP_HIGH - CLIP_LOW), 0.0, 1.0)
+        sat = saturations[i] if saturations is not None else np.max(rgb, axis=0)
         valid = masks[i] if masks is not None else 1.0
-        weight = (unsat * valid * (scale**2)).astype(np.float64)
-        num += (rgb.astype(np.float64) / scale) * weight[None]
-        den += weight
+        _accumulate(num, den, rgb, sat, scale, valid)
     hdr = np.where(den[None] > 1e-12, num / np.maximum(den[None], 1e-12), fallback)
     return np.clip(hdr, 0.0, None).astype(np.float32)
 
@@ -158,6 +189,14 @@ def save(out: Path, rgb: np.ndarray, subject: str) -> dict:
     return {"fits": str(fits), "tiff": str(tiff), "preview": str(preview)}
 
 
+def _decode_frame(path: Path, masters, reader: Reader) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    frame = reader(path)
+    sat = _raw_saturation(frame)
+    headroom = max(frame.white - float(frame.black.mean()), 1.0)
+    rgb = np.clip(demosaic(calibrate(frame, masters), frame.pattern) / headroom, 0.0, None)
+    return rgb.astype(np.float32), sat, frame.colour
+
+
 def run(
     job: StackJob,
     emit: Emit,
@@ -166,88 +205,99 @@ def run(
 ) -> dict:
     out = Path(job.output)
     out.mkdir(parents=True, exist_ok=True)
-    raw_items: list[tuple[object, Path]] = []
+    candidates: list[tuple[FrameGroup, Path, FrameInfo]] = []
     skipped: list[list[str]] = []
     for group in job.groups:
-        lights = [Path(p) for p in group.lights]
-        raws = [p for p in lights if p.suffix.lower() in RAW_SUFFIXES]
-        for other in lights:
-            if other not in raws:
-                skipped.append([other.name, "Moon HDR needs RAW stills, not video"])
-        if raws:
-            raw_items.append((group, raws))
-    total_lights = sum(len(raws) for _, raws in raw_items)
+        for p_str in group.lights:
+            path = Path(p_str)
+            if path.suffix.lower() not in RAW_SUFFIXES:
+                skipped.append([path.name, "Moon HDR needs RAW stills, not video"])
+                continue
+            candidates.append((group, path, info_reader(path)))
+    total_lights = len(candidates)
     if total_lights < 2:
         raise EngineError("Moon HDR needs at least two RAW frames shot at different exposures.")
 
     def progress(fraction: float, message: str) -> None:
         emit({"progress": round(float(np.clip(fraction, 0.0, 1.0)), 4), "message": message})
 
-    # Step 1: calibrate and demosaic each RAW frame on the CFA grid.
-    decoded: list[tuple[Path, np.ndarray, FrameInfo, np.ndarray, np.ndarray]] = []
-    done = 0
-    shape: tuple[int, int, int] | None = None
-    for group, raws in raw_items:
-        masters = build_masters(
-            group, reader, out, lambda msg, d=done: progress(d / max(total_lights, 1) * 0.4, msg)
-        )
-        for path in raws:
-            progress(0.4 * done / total_lights, f"calibrating {path.name}")
-            done += 1
-            try:
-                frame = reader(path)
-                headroom = max(frame.white - float(frame.black.mean()), 1.0)
-                rgb = np.clip(
-                    demosaic(calibrate(frame, masters), frame.pattern) / headroom, 0.0, None
-                )
-                if shape is None:
-                    shape = rgb.shape
-                elif rgb.shape != shape:
-                    raise ValueError(f"it is {rgb.shape[1:]}, the first frame is {shape[1:]}")
-                info = info_reader(path)
-                decoded.append(
-                    (path, rgb.astype(np.float32), info, frame.colour, frame.wb.astype(np.float32))
-                )
-            except (UnsupportedSensor, OSError, ValueError) as error:
-                skipped.append([path.name, str(error)])
+    # Sort by EXIF exposure when available so the middle exposure is chosen as the reference.
+    if all(info.exposure_s is not None for _, _, info in candidates):
+        candidates.sort(key=lambda item: float(item[2].exposure_s or 0.0))
 
-    if len(decoded) < 2:
+    masters_by_group: dict[int, object] = {}
+
+    def group_masters(group: FrameGroup, frac: float):
+        key = id(group)
+        if key not in masters_by_group:
+            masters_by_group[key] = build_masters(
+                group, reader, out, lambda msg, f=frac: progress(f, msg)
+            )
+        return masters_by_group[key]
+
+    # Decode the middle-exposure reference first so every other frame streams through O(1) RAM.
+    ref_order = [len(candidates) // 2] + [
+        i for i in range(len(candidates)) if i != len(candidates) // 2
+    ]
+    ref_idx: int | None = None
+    ref_rgb: np.ndarray | None = None
+    ref_sat: np.ndarray | None = None
+    ref_colour: np.ndarray | None = None
+    for idx in ref_order:
+        group, path, _info = candidates[idx]
+        progress(0.05, f"calibrating reference {path.name}")
+        try:
+            ref_rgb, ref_sat, ref_colour = _decode_frame(path, group_masters(group, 0.05), reader)
+            ref_idx = idx
+            break
+        except (UnsupportedSensor, OSError, ValueError) as error:
+            skipped.append([path.name, str(error)])
+
+    if ref_idx is None or ref_rgb is None or ref_sat is None or ref_colour is None:
         raise EngineError("Moon HDR needs at least two readable RAW frames of the same size.")
 
-    # Pick the middle exposure as reference so it overlaps cleanly with both ends of the bracket.
-    decoded.sort(
-        key=lambda item: (
-            item[2].exposure_s if item[2].exposure_s is not None else float(item[1].mean())
-        )
-    )
-    ref_idx = len(decoded) // 2
-    ref_path, ref_rgb, ref_info, ref_colour, _ref_wb = decoded[ref_idx]
+    _ref_group, ref_path, ref_info = candidates[ref_idx]
+    num = np.zeros(ref_rgb.shape, np.float64)
+    den = np.zeros(ref_rgb.shape[1:], np.float64)
+    _accumulate(num, den, ref_rgb, ref_sat, 1.0)
+    shortest_scale = 1.0
+    fallback = ref_rgb.copy()
+    scales = [1.0]
+    stacked = 1
 
-    # Step 2: align every frame onto the reference and resolve its relative exposure scale.
-    aligned: list[np.ndarray] = []
-    masks: list[np.ndarray] = []
-    scales: list[float] = []
-    ceilings: list[np.ndarray] = []
-    for i, (path, rgb, info, _colour, wb) in enumerate(decoded):
-        progress(0.4 + 0.4 * i / len(decoded), f"aligning {path.name} to {ref_path.name}")
-        if i == ref_idx:
-            shifted, mask = rgb, np.ones(rgb.shape[1:], np.float32)
-            scale = 1.0
-        else:
-            dy, dx = estimate_shift(ref_rgb, rgb)
-            shifted, mask = _shift_rgb(rgb, dy, dx)
-            scale = _relative_scale(info, ref_info)
-            if scale is None:
-                scale = _estimate_scale_from_pixels(ref_rgb, shifted, mask)
-        aligned.append(shifted)
-        masks.append(mask)
+    # Stream each remaining frame one at a time: calibrate, align, accumulate, then release.
+    others = [i for i in range(len(candidates)) if i != ref_idx]
+    for step_idx, idx in enumerate(others):
+        group, path, info = candidates[idx]
+        frac = 0.1 + 0.75 * step_idx / max(len(others), 1)
+        progress(frac, f"aligning {path.name} to {ref_path.name}")
+        try:
+            rgb, sat, _colour = _decode_frame(path, group_masters(group, frac), reader)
+            if rgb.shape != ref_rgb.shape:
+                raise ValueError(f"it is {rgb.shape[1:]}, the reference is {ref_rgb.shape[1:]}")
+        except (UnsupportedSensor, OSError, ValueError) as error:
+            skipped.append([path.name, str(error)])
+            continue
+
+        dy, dx = estimate_shift(ref_rgb, rgb)
+        shifted_rgb, shifted_sat, mask = _shift_frame(rgb, sat, dy, dx)
+        scale = _relative_scale(info, ref_info)
+        if scale is None:
+            scale = _estimate_scale_from_pixels(ref_rgb, shifted_rgb, ref_sat, shifted_sat, mask)
+        _accumulate(num, den, shifted_rgb, shifted_sat, scale, mask)
+        if scale < shortest_scale:
+            shortest_scale = scale
+            fallback = (shifted_rgb / max(scale, 1e-6)).astype(np.float32)
         scales.append(scale)
-        ceilings.append(wb)
+        stacked += 1
 
-    # Step 3: HDR merge, camera-to-sRGB colour matrix, normalise to [0, 1], save.
-    progress(0.85, "merging HDR exposures")
-    hdr = merge_hdr(aligned, scales, masks, ceilings)
-    hdr = np.einsum("ij,jhw->ihw", ref_colour, hdr, dtype=np.float32)
+    if stacked < 2:
+        raise EngineError("Moon HDR needs at least two readable RAW frames of the same size.")
+
+    # Finalise HDR, apply reference camera colour matrix, normalise to [0, 1], save.
+    progress(0.88, "merging HDR exposures")
+    hdr = np.where(den[None] > 1e-12, num / np.maximum(den[None], 1e-12), fallback)
+    hdr = np.einsum("ij,jhw->ihw", ref_colour, np.clip(hdr, 0.0, None).astype(np.float32))
     np.clip(hdr, 0.0, None, out=hdr)
     peak = float(hdr.max())
     if peak > 0:
@@ -260,7 +310,7 @@ def run(
     return {
         **files,
         "engine": "lunar_hdr",
-        "stacked": len(aligned),
+        "stacked": stacked,
         "ev_span": round(ev_span, 1),
         "skipped": skipped,
     }
