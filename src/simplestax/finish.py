@@ -65,6 +65,13 @@ PRESETS = {
     "milkyway": (0.22, 1.3, 1.0, 1.5, 0.0),
     "planetary": (None, 1.2, 0.0, 0.5, 1.5),
     "lunar": (None, 1.0, 0.0, 0.5, 2.0),  # Saturation up gives the "mineral moon" colours
+    "lunar_hdr": (
+        None,
+        1.0,
+        0.0,
+        0.5,
+        1.5,
+    ),  # Keep crater highlights crisp; stretch earthshine to taste
 }
 SHARPEN_RADIUS = 1.5
 
@@ -148,9 +155,10 @@ def finish(
     x = x.astype(np.float32, copy=False)
 
     step(0.2, "stretching")
-    target = min(max(s.background, 0.01), 0.9)
-    midtone = sky * (target - 1) / (2 * target * sky - target - sky)
-    x = mtf(midtone, x).astype(np.float32)
+    if s.background > 0:
+        target = min(max(s.background, 1e-6), 0.9)
+        midtone = sky * (target - 1) / (2 * target * sky - target - sky)
+        x = mtf(midtone, x).astype(np.float32)
 
     luma = np.tensordot(LUMA, x, axes=1)
     if s.sharpen > 0:
@@ -210,7 +218,7 @@ def auto_settings(rgb: np.ndarray, m: Measurements, subject: str = "") -> Finish
     if background is None:
         # A planet fills the "star" sample, so balancing it to white would bleach its colour;
         # the Moon is close to grey, so balancing it to white is what neutralises it.
-        settings.colour_balance = 1.0 if subject == "lunar" else 0.0
+        settings.colour_balance = 1.0 if subject in ("lunar", "lunar_hdr") else 0.0
         settings.background = round(levels(settings, m)[1], 3)
     else:
         settings.background = background

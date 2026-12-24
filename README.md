@@ -75,6 +75,10 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Moon HDR workflow. A separate **Moon HDR** subject aligns exposure-bracketed RAW stills
+  (e.g. ±1 to ±2 EV) on the Moon, scales each frame by its EXIF exposure, and merges unsaturated
+  highlights into a 32-bit linear HDR stack for Finish (no PSS required).
+
 ## Version 0.9.0 (December 2026)
 
 - Plan: a Target field looks the object up in SIMBAD (Enter or Look up) and fills the declination,
