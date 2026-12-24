@@ -11,6 +11,8 @@ class Engine(str, Enum):
 
     # Lucky imaging: thousands of short frames, ranked, the sharpest few aligned patch by patch.
     PLANETARY = "planetary"
+    # Exposure-bracketed RAW stills aligned on the Moon and merged into linear HDR.
+    LUNAR_HDR = "lunar_hdr"
     # Calibrate, register on stars, reject outliers, average.
     DEEP_SKY = "deep_sky"
 
@@ -48,6 +50,17 @@ SUBJECTS: tuple[Subject, ...] = (
         engine=Engine.PLANETARY,
         summary="Bright and large: short frames, aligned on craters rather than the disc.",
         lights=(100, 3000),
+        darks=False,
+        flats=True,
+        bias=False,
+        tracking=False,
+    ),
+    Subject(
+        key="lunar_hdr",
+        name="Moon HDR",
+        engine=Engine.LUNAR_HDR,
+        summary="Exposure-bracketed RAWs (±1 to ±2 EV) merged for full dynamic range.",
+        lights=(3, 9),
         darks=False,
         flats=True,
         bias=False,

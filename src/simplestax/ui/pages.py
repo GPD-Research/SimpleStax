@@ -244,8 +244,21 @@ class PlanPage(QWidget):
             f"<b>{subject.name}</b>: {subject.summary}",
             f"Pixel pitch {pitch:.2f} µm, crop factor {crop:.2f}.",
         ]
-        self.exposure_s = None if subject.engine is Engine.PLANETARY else shutter_at_most(npf)
-        if subject.key == "lunar":
+        self.exposure_s = None if subject.engine is not Engine.DEEP_SKY else shutter_at_most(npf)
+        if subject.key == "lunar_hdr":
+            across = moon_pixels(self.focal.value(), pitch)
+            fits = across * 1.1 < self.image_width.value() / 1.5  # the short side of 3:2
+            lines.append(
+                "Shoot 3–5 exposure-bracketed RAWs spaced by ±1 to ±2 EV at ISO 100 "
+                "(continuous drive, focus locked). "
+                f"The Moon is about <b>{across:.0f} px</b> across here, "
+                + (
+                    "so the whole disc fits."
+                    if fits
+                    else "bigger than the frame: frame along the terminator or limb."
+                )
+            )
+        elif subject.key == "lunar":
             across = moon_pixels(self.focal.value(), pitch)
             fits = across * 1.1 < self.image_width.value() / 1.5  # the short side of 3:2
             lines.append(

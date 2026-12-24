@@ -266,25 +266,32 @@ class StackPage(QWidget):
         layout.addWidget(self.meter)
         layout.addWidget(self.status)
         layout.addWidget(self.preview, 1)
-        self._planetary = False
+        self._engine: Engine = Engine.DEEP_SKY
         self._workflow = ""
         self._pss: str | None = None
         self._installing = False
         self._update_buttons()
 
     def set_subject(self, subject: Subject) -> None:
-        self._planetary = subject.engine is Engine.PLANETARY
+        self._engine = subject.engine
         self._workflow = subject.key
         for row in range(self.form.rowCount()):
-            self.form.setRowVisible(row, not self._planetary)
-        self.run_button.setToolTip(
-            "Stack each video with PlanetarySystemStacker: rank the frames, keep the sharpest "
-            f"{pss.STACK_PERCENT}% and align them patch by patch."
-            if self._planetary
-            else "Calibrate, register and stack the lights."
-        )
-        self._pss = pss.find_executable() if self._planetary else None
-        if self._planetary and self._pss is None and self._process is None:
+            self.form.setRowVisible(row, self._engine is Engine.DEEP_SKY)
+        if self._engine is Engine.PLANETARY:
+            tip = (
+                "Stack each video with PlanetarySystemStacker: rank the frames, keep the sharpest "
+                f"{pss.STACK_PERCENT}% and align them patch by patch."
+            )
+        elif self._engine is Engine.LUNAR_HDR:
+            tip = (
+                "Align the exposure-bracketed RAWs on the Moon, scale by EXIF exposure and merge "
+                "unsaturated highlights into a 32-bit linear HDR stack."
+            )
+        else:
+            tip = "Calibrate, register and stack the lights."
+        self.run_button.setToolTip(tip)
+        self._pss = pss.find_executable() if self._engine is Engine.PLANETARY else None
+        if self._engine is Engine.PLANETARY and self._pss is None and self._process is None:
             self.status.setText(
                 "Planetary stacking runs on PlanetarySystemStacker (PSS), which isn't installed "
                 "yet. Install PSS sets it up in its own folder; it doesn't touch the rest of "
@@ -306,7 +313,7 @@ class StackPage(QWidget):
 
     def _update_buttons(self) -> None:
         running = self._process is not None
-        missing = self._planetary and self._pss is None
+        missing = self._engine is Engine.PLANETARY and self._pss is None
         ready = self.selection is not None and not missing and not running
         self.run_button.setEnabled(ready)
         self.install_button.setVisible(missing)
@@ -343,7 +350,12 @@ class StackPage(QWidget):
         process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
         process.readyReadStandardOutput.connect(self._read)
         process.finished.connect(self._finished)
-        command = engine_command(job_path, "planetary" if self._planetary else "deepsky")
+        engine_name = {
+            Engine.PLANETARY: "planetary",
+            Engine.LUNAR_HDR: "lunar_hdr",
+            Engine.DEEP_SKY: "deepsky",
+        }[self._engine]
+        command = engine_command(job_path, engine_name)
         self._process = process
         self._update_buttons()
         process.start(command[0], command[1:])
@@ -396,6 +408,12 @@ class StackPage(QWidget):
             lines = [
                 f"Stacked {result['stacked']} video(s) with PSS, keeping the sharpest "
                 f"{result['stack_percent']}% of frames.",
+                f"Saved {result['fits']} and {Path(result['tiff']).name}.",
+            ]
+        elif result.get("engine") == "lunar_hdr":
+            lines = [
+                f"Merged {result['stacked']} bracketed frame(s) ({result['ev_span']:g} EV span) "
+                "into a linear HDR stack.",
                 f"Saved {result['fits']} and {Path(result['tiff']).name}.",
             ]
         else:
