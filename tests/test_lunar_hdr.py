@@ -109,6 +109,9 @@ def test_lunar_hdr_subject_and_finish_preset(qapp, preferences):
     assert settings.colour_balance == 1.0 and settings.sharpen > 0 and settings.scnr == 0.0
     out = finish(rgb, settings, m)
     assert float(out[:, 100, 95].mean()) > float(out[:, 10, 10].mean())
+    assert (
+        float(out[:, 100, 95].mean()) < 0.25
+    )  # earthshine isn't blown out to white by sky stretch
 
 
 def test_run_handles_camera_wb_missing_exif_and_video_skip(tmp_path):
