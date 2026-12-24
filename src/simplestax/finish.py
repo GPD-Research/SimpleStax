@@ -65,6 +65,7 @@ PRESETS = {
     "milkyway": (0.22, 1.3, 1.0, 1.5, 0.0),
     "planetary": (None, 1.2, 0.0, 0.5, 1.5),
     "lunar": (None, 1.0, 0.0, 0.5, 2.0),  # Saturation up gives the "mineral moon" colours
+    "lunar_hdr": (0.06, 1.0, 0.0, 0.5, 1.5),  # Gentle stretch reveals earthshine without clipping
 }
 SHARPEN_RADIUS = 1.5
 

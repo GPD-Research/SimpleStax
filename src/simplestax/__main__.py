@@ -15,6 +15,11 @@ if sys.argv[1:3] == ["--engine", "planetary"]:
 
     raise SystemExit(main(sys.argv[3:]))
 
+if sys.argv[1:3] == ["--engine", "lunar_hdr"]:
+    from simplestax.engines.lunar_hdr import main
+
+    raise SystemExit(main(sys.argv[3:]))
+
 if sys.argv[1:3] == ["--engine", "pss-install"]:
     from simplestax.engines.planetary import main
 
