@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QEventLoop, QThread, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -74,6 +74,7 @@ class ImportPage(QWidget):
         self._subject: Subject | None = None
         self._advanced = False
         self._worker: ImportWorker | None = None
+        self._planning = False
 
         self.root = QLineEdit(str(self.library.root), readOnly=True)
         self.root.setToolTip("The folder SimpleStax files frames into, one sub-folder per night.")
@@ -300,8 +301,10 @@ class ImportPage(QWidget):
         self, kind: FrameKind, paths, infos: dict[Path, FrameInfo] | None = None
     ) -> None:
         profile = self.profile()
-        if profile is None or (self._worker and self._worker.isRunning()):
+        if profile is None or self._planning or (self._worker and self._worker.isRunning()):
             return
+        library = self.library
+        self._planning = True
         try:
             known = infos or {}
             path_list = [Path(p) for p in paths]
@@ -318,10 +321,10 @@ class ImportPage(QWidget):
                     self.meter.set_fraction(
                         checked / total, f"Checking EXIF {checked}/{total} {path.name}"
                     )
-                    QApplication.processEvents()
+                    QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
                 return read_info(path)
 
-            items = self.library.plan_import(
+            items = library.plan_import(
                 path_list,
                 kind,
                 profile,
@@ -332,6 +335,8 @@ class ImportPage(QWidget):
             self.meter.finish()
             self.report.setText(str(error))
             return
+        finally:
+            self._planning = False
         flagged = [item for item in items if item.problems]
         if flagged:
             choice = self.confirm(items, flagged)
@@ -346,7 +351,7 @@ class ImportPage(QWidget):
         for button in self.buttons.values():
             button.setEnabled(False)
         verb = "Moving" if self.move.isChecked() else "Copying"
-        self._worker = ImportWorker(self.library, items, profile, self.move.isChecked())
+        self._worker = ImportWorker(library, items, profile, self.move.isChecked())
         self._worker.progress.connect(
             lambda done, total, name: self.meter.set_fraction(
                 done / total if total else 1.0, f"{verb} {done}/{total} {name}".rstrip()
