@@ -367,6 +367,7 @@ class FinishPage(QWidget):
         png = Path(self.result["png"])
         tiff = Path(self.result["tiff"])
         dialog = ImageViewerDialog(png if png.exists() else tiff, reveal_path=tiff, parent=self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.exec()
 
     def _open_folder(self) -> None:
