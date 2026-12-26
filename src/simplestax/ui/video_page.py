@@ -204,7 +204,9 @@ class VideoPage(QWidget):
             return
         video = Path(self.video_path.text())
         self.cleanup()
-        self._preview_dir = Path(tempfile.mkdtemp(prefix="simplestax-video-"))
+        root = Path(self.preferences.library_root)
+        root.mkdir(parents=True, exist_ok=True)
+        self._preview_dir = Path(tempfile.mkdtemp(prefix=".video-preview-", dir=root))
         self._extracted = None
         self.result = None
         self._clear_thumbs()
