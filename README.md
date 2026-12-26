@@ -78,6 +78,9 @@ summer and a winter session never share darks.
 - Finish: after exporting, clickable links and a **Show in file manager** button highlight
   `finished.tif` directly in your file browser, and a **View full size** button opens a built-in
   zoom-and-pan viewer (scroll to zoom, drag to pan, Fit / 100%).
+- Import frame picker: EXIF filters now default to **off** (no EXIF scan when opening large folders),
+  a fast **Date** filter narrows frames by file date before any EXIF read, and EXIF updates are
+  batched so 1,000+ image folders open without freezing.
 
 ## Version 0.12.0 (December 2026)
 
