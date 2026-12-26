@@ -158,10 +158,12 @@ class MainWindow(QMainWindow):
 
     def _import_to_stack(self, subject_name: str) -> None:
         sessions = self.import_page.library.sessions(subject_name) if subject_name else []
-        if sessions:
-            self._to_stack(
-                StackSelection(self.import_page.library, subject_name, [sessions[0]], set())
-            )
+        if not sessions:
+            return
+        profile = self.import_page.profile()
+        matching = [s for s in sessions if profile is not None and s.profile == profile]
+        chosen = matching[0] if matching else sessions[0]
+        self._to_stack(StackSelection(self.import_page.library, subject_name, [chosen], set()))
 
     def _to_stack(self, selection) -> None:
         self.stack_page.set_selection(selection)

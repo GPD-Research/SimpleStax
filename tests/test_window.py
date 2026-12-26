@@ -118,3 +118,28 @@ def test_plan_exposure_feeds_import(qapp, preferences, tmp_path):
     window.plan_page.focal.setValue(50)
     assert window.import_page.focal.value() == 50
     assert window.import_page.exposure.currentText() == "3.2″"
+
+
+def test_import_to_stack_picks_session_matching_current_profile(qapp, preferences, tmp_path):
+    from simplestax.frames import FrameKind
+    from simplestax.library import Library, Profile
+
+    preferences.library_root = tmp_path / "lib"
+    lib = Library(preferences.library_root)
+    old_profile = Profile(50.0, 2.0, 1.0, 800)
+    new_profile = Profile(350.0, 8.0, 1 / 500, 100)
+    # Put a different profile on a newer night and the active profile on an older night.
+    for night, prof in (("2026-12-25", old_profile), ("2026-12-24", new_profile)):
+        folder = lib.folder(night, FrameKind.LIGHT, prof)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{night}_Moon-HDR_0001.ARW").write_bytes(b"raw")
+
+    window = MainWindow(preferences)
+    window.subject_box.setCurrentIndex(window.subject_box.findData("lunar_hdr"))
+    window.import_page.focal.setValue(350.0)
+    window.import_page.f_number.setValue(8.0)
+    window.import_page.exposure.setCurrentText("1/500")
+    window.import_page.iso.setValue(100)
+    window._import_to_stack("Moon HDR")
+    assert window.current_stage() is Stage.STACK
+    assert window.stack_page.selection.sessions[0].profile == new_profile
