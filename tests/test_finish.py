@@ -158,3 +158,35 @@ def test_finish_page_reports_an_unreadable_stack(qapp, tmp_path):
     page.set_stack({"fits": str(tmp_path / "stack.fits")}, "galaxy")
     assert page.stack is None and "Couldn't open" in page.status.text()
     assert not page.export_button.isEnabled()
+
+
+def test_finish_page_viewer_and_reveal_links(qapp, tmp_path, monkeypatch):
+    from PySide6.QtGui import QImage
+
+    from simplestax.ui.finish_page import FinishPage
+    from simplestax.ui.widgets import ImageViewerDialog
+
+    tiff = tmp_path / "finished.tif"
+    png = tmp_path / "finished.png"
+    tiff.write_bytes(b"tif")
+    img = QImage(40, 30, QImage.Format.Format_RGB888)
+    img.fill(0x808080)
+    img.save(str(png))
+
+    page = FinishPage()
+    page.handle_line(json.dumps({"result": {"tiff": str(tiff), "png": str(png)}}))
+    page._update_buttons()
+    assert page.view_button.isEnabled() and page.open_button.isEnabled()
+    assert 'href="reveal"' in page.status.text() and 'href="view"' in page.status.text()
+
+    revealed = []
+    monkeypatch.setattr("simplestax.ui.finish_page.reveal_in_file_manager", revealed.append)
+    page._link_clicked("reveal")
+    assert revealed == [tiff]
+
+    viewer = ImageViewerDialog(png, reveal_path=tiff)
+    viewer.view.zoom_by(2.0)
+    assert viewer.view._zoom > 0
+    viewer.view.reset_100()
+    assert viewer.view._zoom == pytest.approx(1.0)
+    viewer.close()
