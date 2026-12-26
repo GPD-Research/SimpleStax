@@ -9,8 +9,8 @@ from enum import Enum
 from pathlib import Path
 
 RAW_SUFFIXES = (".arw", ".cr2", ".cr3", ".nef", ".raf", ".orf", ".rw2", ".dng", ".pef")
-# Planetary lights: PSS reads these; they carry no EXIF worth checking.
-VIDEO_SUFFIXES = (".avi", ".mov", ".mp4", ".ser")
+# Planetary lights: PSS or ffmpeg reads these; they carry no EXIF worth checking.
+VIDEO_SUFFIXES = (".avi", ".mov", ".mp4", ".mts", ".m2ts", ".mkv", ".ser")
 FRAME_SUFFIXES = RAW_SUFFIXES + VIDEO_SUFFIXES
 # A night runs noon to noon, so frames shot after midnight stay with their evening.
 NIGHT_ROLLOVER_HOUR = 12

@@ -28,13 +28,13 @@ from scipy import ndimage
 from simplestax.cfa import UnsupportedSensor, demosaic, read_cfa
 from simplestax.engines import pss
 from simplestax.engines.deepsky import Reader, build_masters, calibrate
-from simplestax.frames import RAW_SUFFIXES
+from simplestax.frames import RAW_SUFFIXES, VIDEO_SUFFIXES
 from simplestax.output import read_fits, write_fits, write_png, write_tiff16
 from simplestax.stacking import StackJob
 
 Emit = Callable[[dict], None]
 VideoExtractor = Callable[[Path, Path, Callable[[float, str], None]], list[list[str]]]
-EXTRACT_VIDEO_SUFFIXES = (".avi", ".mov", ".mp4")
+EXTRACT_VIDEO_SUFFIXES = tuple(s for s in VIDEO_SUFFIXES if s != ".ser")
 PREVIEW_WIDTH = 720
 CROP_MARGIN = 1.6  # crop side as a multiple of the planet's or Moon's size
 MIN_CROP = 128

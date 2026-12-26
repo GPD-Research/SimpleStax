@@ -75,6 +75,9 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Import & planetary/lunar stacking now accept Sony AVCHD `.MTS` / `.m2ts` and `.mkv` videos
+  (pre-extracted with `ffmpeg` and cropped per frame before PSS, same as `.mp4`/`.mov`/`.avi`).
+
 ## Version 0.11.0 (December 2026)
 
 - Planetary & lunar videos (`.mp4`, `.mov`, `.avi`) are pre-extracted with `ffmpeg` and cropped
