@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QProcess, Qt, QUrl
 from PySide6.QtGui import (
     QDesktopServices,
     QFontDatabase,
@@ -14,6 +13,7 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QGraphicsScene,
     QGraphicsView,
@@ -30,30 +30,39 @@ from simplestax.progress import ascii_bar, bounce_bar
 def reveal_in_file_manager(path: Path) -> bool:
     """Open the system file manager highlighting [path] (falls back to opening its folder)."""
     target = Path(path).resolve()
+    folder = target.parent if target.is_file() or not target.exists() else target
     dbus = shutil.which("dbus-send")
     if dbus is not None and target.exists():
-        uri = target.as_uri()
-        try:
-            done = subprocess.run(
-                [
-                    dbus,
-                    "--session",
-                    "--print-reply",
-                    "--dest=org.freedesktop.FileManager1",
-                    "--type=method_call",
-                    "/org/freedesktop/FileManager1",
-                    "org.freedesktop.FileManager1.ShowItems",
-                    f"array:string:{uri}",
-                    "string:",
-                ],
-                capture_output=True,
-                timeout=2,
-            )
-            if done.returncode == 0:
-                return True
-        except (OSError, subprocess.SubprocessError):
-            pass
-    folder = target.parent if target.is_file() or not target.exists() else target
+        proc = QProcess()
+        proc.setParent(QApplication.instance())
+
+        handled = False
+
+        def _done(exit_code: int, _status: QProcess.ExitStatus) -> None:
+            nonlocal handled
+            if handled:
+                return
+            handled = True
+            if exit_code != 0:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+            proc.deleteLater()
+
+        proc.finished.connect(_done)
+        proc.errorOccurred.connect(lambda _err: _done(1, QProcess.ExitStatus.CrashExit))
+        proc.start(
+            dbus,
+            [
+                "--session",
+                "--print-reply",
+                "--dest=org.freedesktop.FileManager1",
+                "--type=method_call",
+                "/org/freedesktop/FileManager1",
+                "org.freedesktop.FileManager1.ShowItems",
+                f"array:string:{target.as_uri()}",
+                "string:",
+            ],
+        )
+        return True
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
 
