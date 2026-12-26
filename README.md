@@ -75,6 +75,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 0.11.1 (December 2026)
+
 - Fix `ffprobe`/`ffmpeg`/PSS failing inside the `.deb` PyInstaller bundle when `LD_LIBRARY_PATH`
   pointed system binaries at SimpleStax's bundled `libstdc++.so.6`.
 - Import & planetary/lunar stacking now accept Sony AVCHD `.MTS` / `.m2ts` and `.mkv` videos
