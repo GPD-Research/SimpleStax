@@ -271,6 +271,8 @@ def prepare_video(
                 str(path),
                 "-map",
                 f"0:{stream_index}",
+                "-vf",
+                "yadif=mode=0:parity=-1:deint=1",
                 "-vsync",
                 "0",
                 "-f",
