@@ -75,6 +75,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 0.12.0 (December 2026)
+
 - Streamlined **Moon** / **Planets** video workflow (**Video → Finish**): direct video file picker
   (`.mp4`, `.mts`, `.m2ts`, `.mov`, `.avi`, `.mkv`, `.ser`), `ffmpeg` frame extraction and
   centring with a sharpest-frame thumbnail preview and configurable **Keep sharpest %** control
