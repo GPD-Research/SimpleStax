@@ -1,8 +1,9 @@
-"""A frame picker that reads each RAW's EXIF and dims the ones that don't fit the shot profile."""
+"""A frame picker with fast date filtering and on-demand EXIF filtering."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -36,6 +38,7 @@ UNKNOWN_TIP = (
     "The file doesn't record this (common with manual or adapted lenses), so it isn't "
     "filtered on. Select it yourself if you know it belongs."
 )
+EXIF_BATCH_SIZE = 25
 
 
 def raw_files(folder: Path) -> list[Path]:
@@ -47,6 +50,13 @@ def raw_files(folder: Path) -> list[Path]:
         (p for p in entries if p.is_file() and p.suffix.lower() in FRAME_SUFFIXES),
         key=lambda p: p.name.lower(),
     )
+
+
+def _file_mtime(path: Path) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime)
+    except OSError:
+        return None
 
 
 def check_label(kind: FrameKind, check: Check, profile: Profile) -> str:
@@ -61,34 +71,42 @@ def check_label(kind: FrameKind, check: Check, profile: Profile) -> str:
     return f"Aperture f/{profile.f_number:g}"
 
 
-def _cells(info: FrameInfo) -> list[str]:
+def _cells(info: FrameInfo, fallback_mtime: datetime | None = None) -> list[str]:
+    when = info.taken or fallback_mtime
     return [
         shutter_label(info.exposure_s) if info.exposure_s else UNKNOWN,
         str(info.iso) if info.iso else UNKNOWN,
         f"{info.focal_mm:g} mm" if info.focal_mm else UNKNOWN,
         f"f/{info.f_number:g}" if info.f_number else UNKNOWN,
-        info.taken.strftime("%Y-%m-%d %H:%M") if info.taken else UNKNOWN,
+        when.strftime("%Y-%m-%d %H:%M") if when else UNKNOWN,
     ]
 
 
 class ExifReader(QThread):
-    read = Signal(int, object)
+    batch_read = Signal(list)  # list[tuple[Path, FrameInfo]]
 
     def __init__(self, paths: list[Path], reader: Callable[[Path], FrameInfo]) -> None:
         super().__init__()
         self.paths, self.reader = paths, reader
 
     def run(self) -> None:
-        for row, path in enumerate(self.paths):
+        batch: list[tuple[Path, FrameInfo]] = []
+        for path in self.paths:
             if self.isInterruptionRequested():
                 return
-            self.read.emit(row, self.reader(path))
+            batch.append((path, self.reader(path)))
+            if len(batch) >= EXIF_BATCH_SIZE:
+                self.batch_read.emit(batch)
+                batch = []
+        if batch and not self.isInterruptionRequested():
+            self.batch_read.emit(batch)
 
 
 class FramePicker(QDialog):
-    """Multi-select list of a folder's RAWs; frames whose EXIF contradicts the profile are dimmed.
+    """Multi-select list of a folder's frames with fast date filtering and on-demand EXIF checks.
 
-    Frames missing a value are never dimmed for it, and every frame stays selectable.
+    EXIF filters default to off so large folders (1,000+ frames) open instantly without scanning
+    every file. Ticking an EXIF filter scans only the currently date-filtered frames.
     """
 
     def __init__(
@@ -102,10 +120,14 @@ class FramePicker(QDialog):
         super().__init__(parent)
         self.kind, self.profile, self.reader = kind, profile, reader
         self.infos: dict[Path, FrameInfo] = {}
+        self._all_paths: list[Path] = []
+        self._mtimes: dict[Path, datetime | None] = {}
         self._paths: list[Path] = []
         self._worker: ExifReader | None = None
+        self._scan_total = 0
+        self._scan_done = 0
         self.setWindowTitle(f"Select {kind.value}")
-        self.resize(820, 560)
+        self.resize(840, 560)
 
         self.folder = QLineEdit(readOnly=True)
         self.folder.setToolTip("The folder whose raw frames are listed below.")
@@ -116,16 +138,25 @@ class FramePicker(QDialog):
         folder_row.addWidget(self.folder, 1)
         folder_row.addWidget(browse)
 
+        self.date_filter = QComboBox()
+        self.date_filter.setToolTip(
+            "Show only frames from one date (uses fast file timestamps — no EXIF scan)."
+        )
+        self.date_filter.currentIndexChanged.connect(self._apply_date_filter)
+
         self.checks: dict[Check, QCheckBox] = {}
         filter_row = QHBoxLayout()
+        filter_row.addWidget(QLabel("Date:"))
+        filter_row.addWidget(self.date_filter)
+        filter_row.addSpacing(12)
         filter_row.addWidget(QLabel("Filter by EXIF:"))
         for check in CHECKS[kind]:
-            box = QCheckBox(check_label(kind, check, profile), checked=True)
+            box = QCheckBox(check_label(kind, check, profile), checked=False)
             box.setToolTip(
-                f"Dim frames whose {check.value} doesn't match. Frames that don't record it "
-                "stay bright and selectable."
+                f"Scan EXIF and dim frames whose {check.value} doesn't match. "
+                "Leave off to open large folders instantly without reading EXIF."
             )
-            box.toggled.connect(self._restyle_all)
+            box.toggled.connect(self._exif_filter_toggled)
             self.checks[check] = box
             filter_row.addWidget(box)
         filter_row.addStretch()
@@ -133,7 +164,7 @@ class FramePicker(QDialog):
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(COLUMNS)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -173,47 +204,124 @@ class FramePicker(QDialog):
         layout.addLayout(bottom)
         self.load(Path(folder))
 
+    def _any_exif_checked(self) -> bool:
+        return any(box.isChecked() for box in self.checks.values())
+
     def load(self, folder: Path) -> None:
         self._stop()
         self.folder.setText(str(folder))
         self.infos.clear()
-        self._paths = raw_files(folder)
+        self._all_paths = raw_files(folder)
+        self._mtimes = {path: _file_mtime(path) for path in self._all_paths}
+
+        dates = sorted(
+            {dt.strftime("%Y-%m-%d") for dt in self._mtimes.values() if dt is not None},
+            reverse=True,
+        )
+        self.date_filter.blockSignals(True)
+        self.date_filter.clear()
+        self.date_filter.addItem("All dates", "")
+        for day in dates:
+            self.date_filter.addItem(day, day)
+        self.date_filter.setCurrentIndex(0)
+        self.date_filter.blockSignals(False)
+
+        self._apply_date_filter()
+
+    def _apply_date_filter(self) -> None:
+        self._stop()
+        selected_day = self.date_filter.currentData() or ""
+        if selected_day:
+            self._paths = [
+                p
+                for p in self._all_paths
+                if self._mtimes.get(p) is not None
+                and self._mtimes[p].strftime("%Y-%m-%d") == selected_day
+            ]
+        else:
+            self._paths = list(self._all_paths)
+        self._populate_table()
+        if self._any_exif_checked():
+            self._start_exif_scan()
+        else:
+            self.meter.finish()
+
+    def _populate_table(self) -> None:
+        self.table.setUpdatesEnabled(False)
         self.table.setSortingEnabled(False)
+        self.table.clearSelection()
         self.table.setRowCount(len(self._paths))
         for row, path in enumerate(self._paths):
             name = QTableWidgetItem(path.name)
             name.setData(Qt.ItemDataRole.UserRole, str(path))
             self.table.setItem(row, 0, name)
-            for column in range(1, len(COLUMNS)):
-                self.table.setItem(row, column, QTableWidgetItem("…"))
+            info = self.infos.get(path)
+            if info is not None:
+                cells = _cells(info, self._mtimes.get(path))
+            else:
+                when = self._mtimes.get(path)
+                taken = when.strftime("%Y-%m-%d %H:%M") if when else UNKNOWN
+                cells = [UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN, taken]
+            for column, text in enumerate(cells, start=1):
+                self.table.setItem(row, column, QTableWidgetItem(text))
+            self._restyle(row)
+        self.table.setSortingEnabled(True)
+        self.table.setUpdatesEnabled(True)
         self._update_summary()
-        if not self._paths:
+
+    def _start_exif_scan(self) -> None:
+        missing = [p for p in self._paths if p not in self.infos]
+        if not missing:
             self.meter.finish()
             return
-        self.meter.set_fraction(0.0, f"Reading EXIF 0/{len(self._paths)}")
-        self._worker = ExifReader(self._paths, self.reader)
-        self._worker.read.connect(self._info_read)
+        self._stop()
+        self.table.setSortingEnabled(False)
+        self._scan_total = len(missing)
+        self._scan_done = 0
+        self.meter.set_fraction(0.0, f"Reading EXIF 0/{self._scan_total}")
+        self._worker = ExifReader(missing, self.reader)
+        self._worker.batch_read.connect(self._batch_read)
         self._worker.finished.connect(self._read_done)
         self._worker.start()
+
+    def _exif_filter_toggled(self) -> None:
+        if self._any_exif_checked():
+            self._start_exif_scan()
+        else:
+            self._stop()
+            self.meter.finish()
+        self._restyle_all()
 
     def wait_for_exif(self) -> None:
         if self._worker:
             self._worker.wait()
         QApplication.processEvents()
 
-    def _info_read(self, row: int, info: FrameInfo) -> None:
-        if self.sender() is not self._worker or row >= len(self._paths):
+    def _row_index(self) -> dict[Path, int]:
+        return {self._path(row): row for row in range(self.table.rowCount())}
+
+    def _batch_read(self, batch: list[tuple[Path, FrameInfo]]) -> None:
+        if self.sender() is not self._worker:
             return
-        self.infos[self._paths[row]] = info
-        for column, text in enumerate(_cells(info), start=1):
-            self.table.item(row, column).setText(text)
-        self._restyle(row)
-        total = len(self._paths)
-        self.meter.set_fraction(len(self.infos) / total, f"Reading EXIF {len(self.infos)}/{total}")
+        rows = self._row_index()
+        self.table.setUpdatesEnabled(False)
+        for path, info in batch:
+            self.infos[path] = info
+            row = rows.get(path)
+            if row is not None:
+                for column, text in enumerate(_cells(info, self._mtimes.get(path)), start=1):
+                    self.table.item(row, column).setText(text)
+                self._restyle(row)
+        self.table.setUpdatesEnabled(True)
+        self._scan_done += len(batch)
+        total = max(self._scan_total, 1)
+        self.meter.set_fraction(
+            min(self._scan_done / total, 1.0), f"Reading EXIF {self._scan_done}/{total}"
+        )
         self._update_summary()
 
     def _read_done(self) -> None:
-        if self.sender() is self._worker and len(self.infos) == len(self._paths):
+        if self.sender() is self._worker:
             self.meter.finish()
             self.table.setSortingEnabled(True)
 
@@ -222,6 +330,8 @@ class FramePicker(QDialog):
 
     def problems(self, path: Path) -> list[Check] | None:
         """Enabled checks the frame fails; None while its EXIF hasn't been read yet."""
+        if not self._any_exif_checked():
+            return []
         info = self.infos.get(path)
         if info is None:
             return None
@@ -235,11 +345,12 @@ class FramePicker(QDialog):
         return self.problems(path) == []
 
     def _restyle(self, row: int) -> None:
-        failed = self.problems(self._path(row)) or []
+        path = self._path(row)
+        failed = self.problems(path) or []
         palette = self.table.palette()
         group = QPalette.ColorGroup.Disabled if failed else QPalette.ColorGroup.Active
         brush = palette.brush(group, QPalette.ColorRole.Text)
-        info = self.infos.get(self._path(row))
+        info = self.infos.get(path)
         for column in range(len(COLUMNS)):
             item = self.table.item(row, column)
             item.setForeground(brush)
@@ -251,8 +362,10 @@ class FramePicker(QDialog):
             item.setToolTip(tip)
 
     def _restyle_all(self) -> None:
+        self.table.setUpdatesEnabled(False)
         for row in range(self.table.rowCount()):
             self._restyle(row)
+        self.table.setUpdatesEnabled(True)
         self._update_summary()
 
     def is_dimmed(self, path: Path) -> bool:

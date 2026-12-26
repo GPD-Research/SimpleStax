@@ -25,8 +25,11 @@ def card(tmp_path):
     return tmp_path
 
 
-def _picker(card, kind=FrameKind.LIGHT):
+def _picker(card, kind=FrameKind.LIGHT, enable_exif=False):
     picker = FramePicker(kind, PROFILE, card, reader=lambda path: INFOS[path.name])
+    if enable_exif:
+        for box in picker.checks.values():
+            box.setChecked(True)
     picker.wait_for_exif()
     return picker
 
@@ -50,8 +53,53 @@ def test_raw_files_skips_other_files(card):
     assert raw_files(card / "missing") == []
 
 
+def test_exif_filters_default_off_and_skip_reading_exif(qapp, card):
+    calls = []
+    picker = FramePicker(
+        FrameKind.LIGHT, PROFILE, card, reader=lambda p: calls.append(p) or INFOS[p.name]
+    )
+    picker.wait_for_exif()
+    assert not any(box.isChecked() for box in picker.checks.values())
+    assert calls == []
+    assert picker.summary.text().startswith("4 of 4 match")
+
+
+def test_date_filter_limits_rows_and_exif_scan(qapp, tmp_path):
+    import os
+
+    day1 = tmp_path / "a_match.ARW"
+    day2 = tmp_path / "b_short.ARW"
+    day1.write_bytes(b"raw")
+    day2.write_bytes(b"raw")
+    t1 = datetime(2026, 12, 24, 21, 0).timestamp()
+    t2 = datetime(2026, 12, 25, 21, 0).timestamp()
+    os.utime(day1, (t1, t1))
+    os.utime(day2, (t2, t2))
+
+    scanned = []
+    picker = FramePicker(
+        FrameKind.LIGHT, PROFILE, tmp_path, reader=lambda p: scanned.append(p.name) or INFOS[p.name]
+    )
+    assert scanned == []
+    assert picker.table.rowCount() == 2
+
+    idx = picker.date_filter.findData("2026-12-25")
+    assert idx > 0
+    picker.table.selectRow(0)
+    assert len(picker.selected_paths()) == 1
+    picker.date_filter.setCurrentIndex(idx)
+    assert picker.selected_paths() == []
+    assert picker.table.rowCount() == 1
+    assert picker.table.item(0, 0).text() == "b_short.ARW"
+
+    picker.checks[Check.EXPOSURE].setChecked(True)
+    picker.wait_for_exif()
+    assert scanned == ["b_short.ARW"]
+    assert picker.is_dimmed(day2)
+
+
 def test_mismatches_are_dimmed_but_manual_glass_is_not(qapp, card):
-    picker = _picker(card)
+    picker = _picker(card, enable_exif=True)
     dimmed = {p.name for p in picker._paths if picker.is_dimmed(p)}
     assert dimmed == {"b_short.ARW", "c_wide_open.ARW"}
     disabled = picker.table.palette().color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text)
@@ -64,7 +112,7 @@ def test_mismatches_are_dimmed_but_manual_glass_is_not(qapp, card):
 
 
 def test_select_matching_and_dimmed_frames_stay_selectable(qapp, card):
-    picker = _picker(card)
+    picker = _picker(card, enable_exif=True)
     assert not picker.ok.isEnabled()
     picker.select_matching()
     assert _names(picker.selected_paths()) == {"a_match.ARW", "d_manual.ARW"}
@@ -75,14 +123,14 @@ def test_select_matching_and_dimmed_frames_stay_selectable(qapp, card):
 
 
 def test_unticking_a_filter_undims(qapp, card):
-    picker = _picker(card)
+    picker = _picker(card, enable_exif=True)
     picker.checks[Check.EXPOSURE].setChecked(False)
     assert not picker.is_dimmed(card / "b_short.ARW")
     assert picker.is_dimmed(card / "c_wide_open.ARW")
 
 
 def test_flats_ignore_exposure(qapp, card):
-    picker = _picker(card, FrameKind.FLAT)
+    picker = _picker(card, FrameKind.FLAT, enable_exif=True)
     assert set(picker.checks) == {Check.FOCAL, Check.APERTURE}
     assert not picker.is_dimmed(card / "b_short.ARW")
     assert picker.is_dimmed(card / "c_wide_open.ARW")

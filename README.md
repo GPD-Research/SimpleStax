@@ -75,6 +75,10 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Import frame picker: EXIF filters now default to **off** (no EXIF scan when opening large folders),
+  a fast **Date** filter narrows frames by file date before any EXIF read, and EXIF updates are
+  batched so 1,000+ image folders open without freezing.
+
 ## Version 0.12.0 (December 2026)
 
 - Streamlined **Moon** / **Planets** video workflow (**Video → Finish**): direct video file picker
