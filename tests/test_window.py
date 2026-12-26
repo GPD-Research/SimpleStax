@@ -121,18 +121,32 @@ def test_plan_exposure_feeds_import(qapp, preferences, tmp_path):
 
 
 def test_import_to_stack_picks_session_matching_current_profile(qapp, preferences, tmp_path):
-    from simplestax.frames import FrameKind
+    from datetime import datetime
+
+    from simplestax.frames import FrameInfo, FrameKind
     from simplestax.library import Library, Profile
 
     preferences.library_root = tmp_path / "lib"
     lib = Library(preferences.library_root)
     old_profile = Profile(50.0, 2.0, 1.0, 800)
     new_profile = Profile(350.0, 8.0, 1 / 500, 100)
+    card = tmp_path / "card"
+    card.mkdir()
     # Put a different profile on a newer night and the active profile on an older night.
-    for night, prof in (("2026-12-25", old_profile), ("2026-12-24", new_profile)):
-        folder = lib.folder(night, FrameKind.LIGHT, prof)
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{night}_Moon-HDR_0001.ARW").write_bytes(b"raw")
+    for day, prof in ((25, old_profile), (24, new_profile)):
+        src = card / f"L{day}.ARW"
+        src.write_bytes(b"raw")
+        info = FrameInfo(
+            taken=datetime(2026, 12, day, 22, 0),
+            focal_mm=prof.focal_mm,
+            f_number=prof.f_number,
+            exposure_s=prof.exposure_s,
+            iso=prof.iso,
+        )
+        items = lib.plan_import(
+            [src], FrameKind.LIGHT, prof, subject="Moon HDR", reader=lambda _p, i=info: i
+        )
+        lib.import_frames(items, prof)
 
     window = MainWindow(preferences)
     window.subject_box.setCurrentIndex(window.subject_box.findData("lunar_hdr"))
@@ -143,3 +157,19 @@ def test_import_to_stack_picks_session_matching_current_profile(qapp, preference
     window._import_to_stack("Moon HDR")
     assert window.current_stage() is Stage.STACK
     assert window.stack_page.selection.sessions[0].profile == new_profile
+
+
+def test_video_page_cleans_preview_and_uses_unique_stack_folders(qapp, preferences, tmp_path):
+    preferences.library_root = tmp_path / "lib"
+    window = MainWindow(preferences)
+    preview = tmp_path / "preview_dir"
+    preview.mkdir()
+    (preview / "frame.tif").write_bytes(b"tif")
+    window.video_page._preview_dir = preview
+
+    first = window.video_page._next_stack_folder("Moon")
+    second = window.video_page._next_stack_folder("Moon")
+    assert first != second and first.exists() and second.exists()
+
+    window.close()
+    assert not preview.exists()

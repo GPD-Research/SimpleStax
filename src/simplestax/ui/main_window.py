@@ -203,3 +203,7 @@ class MainWindow(QMainWindow):
     def _step_selected(self, item: QListWidgetItem | None, _previous=None) -> None:
         if item is not None:
             self.pages.setCurrentWidget(self.page_for[item.data(Qt.ItemDataRole.UserRole)])
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        self.video_page.cleanup()
+        super().closeEvent(event)

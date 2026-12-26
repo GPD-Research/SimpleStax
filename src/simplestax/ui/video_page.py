@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, Qt, Signal
@@ -49,7 +51,7 @@ class VideoPage(QWidget):
         self._buffer = b""
         self._error = ""
         self._extracted: dict | None = None
-        self._out: Path | None = None
+        self._preview_dir: Path | None = None
         self._pss: str | None = pss.find_executable()
         self.result: dict | None = None
 
@@ -130,7 +132,13 @@ class VideoPage(QWidget):
         self.recommendation.setText(calibration_recommendation_note(current, 100))
         self._update_buttons()
 
+    def cleanup(self) -> None:
+        if self._preview_dir is not None:
+            shutil.rmtree(self._preview_dir, ignore_errors=True)
+            self._preview_dir = None
+
     def set_video(self, path: Path) -> None:
+        self.cleanup()
         self.video_path.setText(str(path))
         self._extracted = None
         self.result = None
@@ -195,14 +203,13 @@ class VideoPage(QWidget):
         if not self.video_path.text() or self._process is not None:
             return
         video = Path(self.video_path.text())
-        subject_name = self._subject.name if self._subject else "Moon"
-        self._out = output_folder(self.preferences.library_root, subject_name)
-        self._out.mkdir(parents=True, exist_ok=True)
+        self.cleanup()
+        self._preview_dir = Path(tempfile.mkdtemp(prefix="simplestax-video-"))
         self._extracted = None
         self.result = None
         self._clear_thumbs()
         base = engine_command(video, "planetary-extract")
-        self._start_process("extract", [*base, str(self._out)], f"extracting {video.name}")
+        self._start_process("extract", [*base, str(self._preview_dir)], f"extracting {video.name}")
 
     def install_pss(self) -> None:
         if self._process is not None:
@@ -210,20 +217,30 @@ class VideoPage(QWidget):
         cmd = engine_command(Path("unused"), "pss-install")[:-1]
         self._start_process("install", cmd, "installing PSS")
 
+    def _next_stack_folder(self, subject_name: str) -> Path:
+        base = output_folder(self.preferences.library_root, subject_name)
+        folder, n = base, 2
+        while folder.exists():
+            folder = base.with_name(f"{base.name}_{n}")
+            n += 1
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder
+
     def start_stack(self) -> None:
-        if self._extracted is None or self._out is None or self._process is not None:
+        if self._extracted is None or self._process is not None:
             return
         source = self._extracted["frames_dir"]
         workflow = self._subject.key if self._subject else "lunar"
         subject_name = self._subject.name if self._subject else "Moon"
+        out = self._next_stack_folder(subject_name)
         job = StackJob(
             groups=[FrameGroup("video", [source])],
-            output=str(self._out),
+            output=str(out),
             subject=subject_name,
             workflow=workflow,
             stack_percent=self.keep_percent.value(),
         )
-        job_path = self._out / "job.json"
+        job_path = out / "job.json"
         job_path.write_text(job.to_json())
         self.result = None
         self._start_process(
