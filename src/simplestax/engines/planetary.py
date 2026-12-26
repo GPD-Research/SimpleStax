@@ -54,6 +54,20 @@ class EngineError(RuntimeError):
     pass
 
 
+def _system_env() -> dict[str, str]:
+    """Environment for external binaries, without PyInstaller's bundled library path."""
+    env = os.environ.copy()
+    if "LD_LIBRARY_PATH_ORIG" in env:
+        orig = env.pop("LD_LIBRARY_PATH_ORIG")
+        if orig:
+            env["LD_LIBRARY_PATH"] = orig
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    elif getattr(sys, "frozen", False):
+        env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
 def flat_for(job: StackJob) -> Path | None:
     """PSS takes one flat, as a video or a single image; RAW flats can't be passed to it."""
     for group in job.groups:
@@ -200,6 +214,7 @@ def probe_video(path: Path, ffprobe: str | None = None) -> tuple[int, int, int |
         ],
         capture_output=True,
         text=True,
+        env=_system_env(),
     )
     if done.returncode != 0:
         detail = (done.stderr or done.stdout).strip()[-300:]
@@ -283,6 +298,7 @@ def prepare_video(
             ],
             stdout=subprocess.PIPE,
             stderr=err_file,
+            env=_system_env(),
         )
         assert process.stdout is not None
         try:
@@ -417,7 +433,7 @@ def run(
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+            env={**_system_env(), "QT_QPA_PLATFORM": "offscreen"},
         )
         tail: list[str] = []
         for line in process.stdout:
@@ -468,7 +484,7 @@ def install(emit: Emit) -> dict:
     steps = install_steps(python)
     for i, (message, command) in enumerate(steps):
         emit({"progress": round(i / len(steps), 4), "message": message})
-        done = subprocess.run(command, capture_output=True, text=True)
+        done = subprocess.run(command, capture_output=True, text=True, env=_system_env())
         if done.returncode != 0:
             raise EngineError(f"{message} failed: {(done.stderr or done.stdout).strip()[-400:]}")
     emit({"progress": 1.0, "message": "done"})

@@ -365,3 +365,14 @@ def test_mts_m2ts_mkv_are_recognised_and_pre_extracted():
         assert ext in FRAME_SUFFIXES
         assert ext in planetary.EXTRACT_VIDEO_SUFFIXES
     assert ".ser" not in planetary.EXTRACT_VIDEO_SUFFIXES
+
+
+def test_system_env_strips_pyinstaller_ld_library_path(monkeypatch):
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/simplestax/_internal")
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "")
+    env = planetary._system_env()
+    assert "LD_LIBRARY_PATH" not in env and "LD_LIBRARY_PATH_ORIG" not in env
+
+    monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/custom/lib")
+    env2 = planetary._system_env()
+    assert env2["LD_LIBRARY_PATH"] == "/custom/lib" and "LD_LIBRARY_PATH_ORIG" not in env2
