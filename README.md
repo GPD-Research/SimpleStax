@@ -75,6 +75,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 0.13.0 (December 2026)
+
 - Finish: after exporting, clickable links and a **Show in file manager** button highlight
   `finished.tif` directly in your file browser, and a **View full size** button opens a built-in
   zoom-and-pan viewer (scroll to zoom, drag to pan, Fit / 100%).
