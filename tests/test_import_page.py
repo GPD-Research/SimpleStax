@@ -55,9 +55,20 @@ def test_next_step_walks_subject_then_each_kind(page, tmp_path):
     assert (tmp_path / "card" / "L1.ARW").exists()
 
 
-def test_planetary_needs_only_flats(page):
-    page.set_subject(subject("planetary"))
+def test_planetary_and_lunar_hdr_default_to_lights_only_and_autofill_target(page):
+    page.set_subject(subject("lunar"))
+    assert page.needed_kinds() == [FrameKind.LIGHT]
+    assert page.subject_name.currentText() == "Moon"
+    assert not page.buttons[FrameKind.FLAT].isVisible()
+
+    page.set_advanced(True)
     assert page.needed_kinds() == [FrameKind.LIGHT, FrameKind.FLAT]
+
+    page.set_advanced(False)
+    page.set_subject(subject("lunar_hdr"))
+    assert page.needed_kinds() == [FrameKind.LIGHT]
+    assert page.subject_name.currentText() == "Moon HDR"
+    assert "lights-only" in page.recommendation.text()
 
 
 def test_cancelled_batch_files_nothing(page, tmp_path):

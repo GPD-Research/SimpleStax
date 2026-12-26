@@ -21,7 +21,8 @@ from simplestax.subjects import SUBJECTS, Subject, subject
 from simplestax.ui.finish_page import FinishPage
 from simplestax.ui.import_page import ImportPage
 from simplestax.ui.pages import PlanPage, ShootPage, StagePage
-from simplestax.ui.stack_pages import CalibratePage, StackPage
+from simplestax.ui.stack_pages import CalibratePage, StackPage, StackSelection
+from simplestax.ui.video_page import VideoPage
 
 
 class MainWindow(QMainWindow):
@@ -39,6 +40,10 @@ class MainWindow(QMainWindow):
         self.subject_box.setToolTip(
             "What you're photographing. Each subject has its own recommended pipeline."
         )
+        self.advanced_box = QCheckBox("Advanced")
+        self.advanced_box.setToolTip(
+            "Show full planning, calibration (darks/flats/bias), RAW bursts and advanced options."
+        )
         self.guided_box = QCheckBox("Guided planning for this subject")
         self.guided_box.setToolTip(
             "Show the Plan and Shoot steps for this subject. Turn off to go straight to Import."
@@ -48,6 +53,7 @@ class MainWindow(QMainWindow):
         self.steps.setFixedWidth(180)
         self.steps.setToolTip("The steps from planning to a stacked image. Click one to open it.")
         self.pages = QStackedWidget()
+        self.video_page = VideoPage(self.preferences)
         self.plan_page = PlanPage()
         self.shoot_page = ShootPage()
         self.import_page = ImportPage(self.preferences)
@@ -55,6 +61,7 @@ class MainWindow(QMainWindow):
         self.stack_page = StackPage()
         self.finish_page = FinishPage()
         self.page_for: dict[Stage, QWidget] = {
+            Stage.VIDEO: self.video_page,
             Stage.PLAN: self.plan_page,
             Stage.SHOOT: self.shoot_page,
             Stage.IMPORT: self.import_page,
@@ -70,6 +77,7 @@ class MainWindow(QMainWindow):
         top.addWidget(QLabel("Subject"))
         top.addWidget(self.subject_box)
         top.addStretch()
+        top.addWidget(self.advanced_box)
         top.addWidget(self.guided_box)
         body = QHBoxLayout()
         body.addWidget(self.steps)
@@ -84,13 +92,17 @@ class MainWindow(QMainWindow):
         self.plan_page.plan_changed.connect(self._plan_to_import)
         self.plan_page.skip_requested.connect(lambda: self.show_stage(Stage.IMPORT))
         self.import_page.camera_seen.connect(self._camera_seen)
+        self.import_page.continue_to_stack.connect(self._import_to_stack)
         if self.preferences.camera_model:
             self.plan_page.apply_camera(self.preferences.camera_model)
+        self.video_page.stacked.connect(self._stacked)
+        self.video_page.finish_requested.connect(lambda: self.show_stage(Stage.FINISH))
         self.calibrate_page.selection_ready.connect(self._to_stack)
         self.stack_page.stacked.connect(self._stacked)
         self.stack_page.finish_requested.connect(lambda: self.show_stage(Stage.FINISH))
         self.steps.currentItemChanged.connect(self._step_selected)
         self.subject_box.currentIndexChanged.connect(self._subject_changed)
+        self.advanced_box.toggled.connect(self._advanced_toggled)
         self.guided_box.toggled.connect(self._guided_toggled)
 
         last = self.preferences.last_subject
@@ -107,6 +119,10 @@ class MainWindow(QMainWindow):
     @property
     def guided(self) -> bool:
         return self.guided_box.isChecked()
+
+    @property
+    def advanced(self) -> bool:
+        return self.advanced_box.isChecked()
 
     def visible_stages(self) -> list[Stage]:
         return [
@@ -126,13 +142,28 @@ class MainWindow(QMainWindow):
     def _subject_changed(self) -> None:
         current = self.subject
         self.preferences.last_subject = current.key
+        self.video_page.set_subject(current)
         self.import_page.set_subject(current)
+        self.calibrate_page.set_subject(current)
         self.stack_page.set_subject(current)
         self.plan_page.set_subject(current)
         self.guided_box.blockSignals(True)
         self.guided_box.setChecked(self.preferences.wizard_enabled(current.key))
         self.guided_box.blockSignals(False)
         self._rebuild_steps()
+
+    def _advanced_toggled(self, enabled: bool) -> None:
+        self.import_page.set_advanced(enabled)
+        self._rebuild_steps()
+
+    def _import_to_stack(self, subject_name: str) -> None:
+        sessions = self.import_page.library.sessions(subject_name) if subject_name else []
+        if not sessions:
+            return
+        profile = self.import_page.profile()
+        matching = [s for s in sessions if profile is not None and s.profile == profile]
+        chosen = matching[0] if matching else sessions[0]
+        self._to_stack(StackSelection(self.import_page.library, subject_name, [chosen], set()))
 
     def _to_stack(self, selection) -> None:
         self.stack_page.set_selection(selection)
@@ -158,7 +189,9 @@ class MainWindow(QMainWindow):
         previous = self.current_stage()
         self.steps.blockSignals(True)
         self.steps.clear()
-        for number, stage in enumerate(visible_stages(self.guided), start=1):
+        stages_to_show = visible_stages(self.guided, self.subject.engine, self.advanced)
+        self.guided_box.setVisible(Stage.VIDEO not in stages_to_show)
+        for number, stage in enumerate(stages_to_show, start=1):
             item = QListWidgetItem(f"{number}. {stage.title}")
             item.setData(Qt.ItemDataRole.UserRole, stage)
             self.steps.addItem(item)
@@ -170,3 +203,7 @@ class MainWindow(QMainWindow):
     def _step_selected(self, item: QListWidgetItem | None, _previous=None) -> None:
         if item is not None:
             self.pages.setCurrentWidget(self.page_for[item.data(Qt.ItemDataRole.UserRole)])
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        self.video_page.cleanup()
+        super().closeEvent(event)

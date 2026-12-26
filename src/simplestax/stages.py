@@ -4,8 +4,14 @@ from __future__ import annotations
 
 from enum import Enum
 
+from simplestax.subjects import Engine
+
 
 class Stage(Enum):
+    VIDEO = (
+        "Video",
+        "Pick a video clip, extract & preview the sharpest frames, then stack.",
+    )
     PLAN = ("Plan", "What to shoot, with which lens, and how many frames of each kind.")
     SHOOT = ("Shoot", "A checklist for the night: lights first, then darks, flats and bias.")
     IMPORT = ("Import", "Bring in the frames, sort them by kind and reject unusable ones.")
@@ -26,5 +32,11 @@ class Stage(Enum):
         return self in (Stage.PLAN, Stage.SHOOT)
 
 
-def visible_stages(guided: bool) -> list[Stage]:
-    return [stage for stage in Stage if guided or not stage.guided]
+def visible_stages(
+    guided: bool, engine: Engine | None = None, advanced: bool = False
+) -> list[Stage]:
+    if not advanced and engine is Engine.PLANETARY:
+        return [Stage.VIDEO, Stage.FINISH]
+    if not advanced and engine is Engine.LUNAR_HDR:
+        return [Stage.IMPORT, Stage.STACK, Stage.FINISH]
+    return [stage for stage in Stage if stage is not Stage.VIDEO and (guided or not stage.guided)]

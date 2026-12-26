@@ -83,30 +83,66 @@ class CalibrationPlan:
         return self.lights + self.darks + self.flats + self.bias
 
 
-# Beyond these, more calibration frames cost a lot of shooting time for little gain.
-DARK_RANGE = (16, 50)
-FLAT_RANGE = (20, 50)
-BIAS_RANGE = (30, 100)
-PLANETARY_FLATS = 50
+# Diminishing returns: beyond ~50 darks/flats or ~100 bias, extra frames cost shooting time for
+# negligible reduction in √(1 + N/M) master noise. Below ~8–12 frames, median rejection is noisy.
+DARK_RANGE = (8, 50)
+FLAT_RANGE = (8, 50)
+BIAS_RANGE = (12, 100)
+PLANETARY_FLATS = 30
 
 
 def _clamp(value: int, bounds: tuple[int, int]) -> int:
     return max(bounds[0], min(bounds[1], value))
 
 
-def recommend_calibration(subject: Subject, lights: int) -> CalibrationPlan:
+def recommend_calibration(
+    subject: Subject, lights: int, *, advanced: bool = False
+) -> CalibrationPlan:
     """Calibration frames to pair with [lights] light frames of [subject]."""
     if lights < 1:
         raise ValueError("lights must be at least 1")
-    if subject.engine is Engine.PLANETARY:
-        # Lucky imaging stacks only the best few percent and is dominated by seeing, not by
-        # sensor noise; a flat is what removes dust shadows.
-        return CalibrationPlan(
-            lights, darks=0, flats=PLANETARY_FLATS if subject.flats else 0, bias=0
-        )
+    if subject.engine in (Engine.PLANETARY, Engine.LUNAR_HDR):
+        # Fast lunar/planetary exposures have negligible dark current; lights-only is the default.
+        # In Advanced mode, flats help remove dust shadows on full-frame stills or SER clips.
+        flats = 0
+        if advanced and subject.flats:
+            flats = _clamp(lights, (10, PLANETARY_FLATS))
+        return CalibrationPlan(lights, darks=0, flats=flats, bias=0)
     return CalibrationPlan(
         lights,
         darks=_clamp(lights, DARK_RANGE) if subject.darks else 0,
         flats=_clamp(lights, FLAT_RANGE) if subject.flats else 0,
-        bias=_clamp(lights, BIAS_RANGE) if subject.bias else 0,
+        bias=_clamp(round(lights * 1.5), BIAS_RANGE) if subject.bias else 0,
+    )
+
+
+def calibration_recommendation_note(subject: Subject, lights: int) -> str:
+    """Short, lights-count-aware guidance shown even in the simplified workflow."""
+    n = max(lights, 1)
+    if subject.engine is Engine.PLANETARY:
+        return (
+            "Recommended: lights-only is all you need for lunar/planetary video or short bursts "
+            "(fast shutters have negligible dark current, and cropped video doesn't use flats). "
+            "Turn on Advanced only if you want to stack RAW bursts or apply flats for dust spots."
+        )
+    if subject.engine is Engine.LUNAR_HDR:
+        return (
+            "Recommended: lights-only is plenty for exposure-bracketed Moon HDR (fast shutters "
+            "need no darks or bias). Turn on Advanced if you see dust spots and want to add "
+            f"~{_clamp(n, (8, 20))} flats."
+        )
+    plan = recommend_calibration(subject, n, advanced=True)
+    penalty = (master_noise_factor(n, plan.darks) - 1.0) * 100.0 if plan.darks else 0.0
+    parts = [f"With {n} light(s)"]
+    recs = []
+    if plan.darks:
+        recs.append(f"~{plan.darks} darks")
+    if plan.flats:
+        recs.append(f"~{plan.flats} flats")
+    if plan.bias:
+        recs.append(f"~{plan.bias} bias")
+    return (
+        f"Recommended ({', '.join(parts)}): {', '.join(recs)} capture most of the noise and "
+        f"vignetting benefit (~{penalty:.0f}% master-noise overhead; diminishing returns past "
+        "that). Lights-only still works for a quick test."
     )
