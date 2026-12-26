@@ -31,6 +31,7 @@ def reveal_in_file_manager(path: Path) -> bool:
                 [
                     dbus,
                     "--session",
+                    "--print-reply",
                     "--dest=org.freedesktop.FileManager1",
                     "--type=method_call",
                     "/org/freedesktop/FileManager1",
