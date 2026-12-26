@@ -85,7 +85,10 @@ def test_date_filter_limits_rows_and_exif_scan(qapp, tmp_path):
 
     idx = picker.date_filter.findData("2026-12-25")
     assert idx > 0
+    picker.table.selectRow(0)
+    assert len(picker.selected_paths()) == 1
     picker.date_filter.setCurrentIndex(idx)
+    assert picker.selected_paths() == []
     assert picker.table.rowCount() == 1
     assert picker.table.item(0, 0).text() == "b_short.ARW"
 

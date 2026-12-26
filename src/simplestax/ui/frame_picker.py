@@ -249,6 +249,7 @@ class FramePicker(QDialog):
     def _populate_table(self) -> None:
         self.table.setUpdatesEnabled(False)
         self.table.setSortingEnabled(False)
+        self.table.clearSelection()
         self.table.setRowCount(len(self._paths))
         for row, path in enumerate(self._paths):
             name = QTableWidgetItem(path.name)
