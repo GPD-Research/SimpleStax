@@ -5,7 +5,14 @@ import subprocess
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QFontDatabase, QPainter, QPixmap, QWheelEvent
+from PySide6.QtGui import (
+    QDesktopServices,
+    QFontDatabase,
+    QImageReader,
+    QPainter,
+    QPixmap,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QDialog,
     QGraphicsScene,
@@ -93,8 +100,19 @@ class ImageViewerDialog(QDialog):
         self.resize(900, 700)
 
         scene = QGraphicsScene(self)
-        pixmap = QPixmap(str(self.image_path))
-        scene.addPixmap(pixmap)
+        previous_limit = QImageReader.allocationLimit()
+        QImageReader.setAllocationLimit(0)
+        try:
+            reader = QImageReader(str(self.image_path))
+            image = reader.read()
+        finally:
+            QImageReader.setAllocationLimit(previous_limit)
+        pixmap = QPixmap.fromImage(image) if not image.isNull() else QPixmap()
+        if not pixmap.isNull():
+            scene.addPixmap(pixmap)
+        else:
+            reason = reader.errorString() or "unreadable image"
+            scene.addText(f"Couldn't load {self.image_path.name}: {reason}")
         self.view = _ZoomView(scene)
         self.view.setToolTip("Scroll to zoom; click and drag to pan.")
 
