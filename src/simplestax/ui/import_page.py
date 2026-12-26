@@ -23,10 +23,10 @@ from PySide6.QtWidgets import (
 
 from simplestax.frames import FrameInfo, FrameKind, parse_number, read_info
 from simplestax.library import ImportItem, ImportResult, Library, Profile
-from simplestax.planning import SHUTTER_STEPS_S, shutter_label
+from simplestax.planning import SHUTTER_STEPS_S, calibration_recommendation_note, shutter_label
 from simplestax.settings import Preferences
 from simplestax.stages import Stage
-from simplestax.subjects import Subject
+from simplestax.subjects import SUBJECTS, Engine, Subject
 from simplestax.ui.frame_picker import FramePicker
 from simplestax.ui.widgets import ProgressMeter, mark_next_step
 
@@ -65,12 +65,14 @@ class ImportPage(QWidget):
     """A shot profile, a subject, and one button per frame kind that files the picked frames."""
 
     camera_seen = Signal(str)
+    continue_to_stack = Signal(str)  # emitted with target name in simplified lights-only mode
 
     def __init__(self, preferences: Preferences) -> None:
         super().__init__()
         self.preferences = preferences
         self.library = Library(preferences.library_root)
         self._subject: Subject | None = None
+        self._advanced = False
         self._worker: ImportWorker | None = None
 
         self.root = QLineEdit(str(self.library.root), readOnly=True)
@@ -122,7 +124,16 @@ class ImportPage(QWidget):
             button_row.addWidget(button)
 
         self.status = QLabel(wordWrap=True)
+        self.recommendation = QLabel(wordWrap=True)
         self.report = QLabel(wordWrap=True)
+        self.continue_button = QPushButton("Continue to Stack")
+        self.continue_button.setToolTip(
+            "Go straight to Stack with the imported lights (no calibration needed in simple mode)."
+        )
+        self.continue_button.clicked.connect(
+            lambda: self.continue_to_stack.emit(self.subject_name.currentText().strip())
+        )
+        self.continue_button.hide()
         self.meter = ProgressMeter()
 
         heading = QLabel(f"<h2>{Stage.IMPORT.title}</h2><p>{Stage.IMPORT.blurb}</p>")
@@ -131,8 +142,10 @@ class ImportPage(QWidget):
         layout.addWidget(heading)
         layout.addWidget(profile_box)
         layout.addLayout(button_row)
+        layout.addWidget(self.continue_button)
         layout.addWidget(self.meter)
         layout.addWidget(self.status)
+        layout.addWidget(self.recommendation)
         layout.addWidget(self.report)
         layout.addStretch()
 
@@ -150,7 +163,27 @@ class ImportPage(QWidget):
 
     def set_subject(self, subject: Subject) -> None:
         self._subject = subject
+        auto_names = {
+            item.name for item in SUBJECTS if item.engine in (Engine.PLANETARY, Engine.LUNAR_HDR)
+        }
+        current = self.subject_name.currentText().strip()
+        if subject.engine in (Engine.PLANETARY, Engine.LUNAR_HDR):
+            if not current or current in auto_names:
+                self.subject_name.setCurrentText(subject.name)
+        elif current in auto_names:
+            self.subject_name.setCurrentText("")
         self.refresh()
+
+    def set_advanced(self, advanced: bool) -> None:
+        self._advanced = advanced
+        self.refresh()
+
+    def is_lights_only(self) -> bool:
+        return (
+            not self._advanced
+            and self._subject is not None
+            and self._subject.engine in (Engine.PLANETARY, Engine.LUNAR_HDR)
+        )
 
     def apply_plan(self, focal_mm: float, f_number: float, exposure_s: float) -> None:
         self.focal.setValue(focal_mm)
@@ -158,6 +191,8 @@ class ImportPage(QWidget):
         self.exposure.setCurrentText(shutter_label(exposure_s))
 
     def needed_kinds(self) -> list[FrameKind]:
+        if self.is_lights_only():
+            return [FrameKind.LIGHT]
         subject = self._subject
         flags = {
             FrameKind.DARK: subject is None or subject.darks,
@@ -184,10 +219,35 @@ class ImportPage(QWidget):
         return None
 
     def refresh(self) -> None:
+        needed = set(self.needed_kinds())
+        for kind, button in self.buttons.items():
+            button.setVisible(kind in needed)
         target = self.next_step()
         for widget in (self.exposure, self.subject_name, *self.buttons.values()):
             mark_next_step(widget, widget is target)
+        lights_ready = self.is_lights_only() and target is None
+        self.continue_button.setVisible(self.is_lights_only())
+        self.continue_button.setEnabled(lights_ready)
+        mark_next_step(self.continue_button, lights_ready)
         self.status.setText(self._status_text(target))
+        if self._subject is not None:
+            lights = self._current_light_count()
+            self.recommendation.setText(
+                calibration_recommendation_note(self._subject, max(lights, 1))
+            )
+            self.recommendation.show()
+        else:
+            self.recommendation.hide()
+
+    def _current_light_count(self) -> int:
+        profile = self.profile()
+        name = self.subject_name.currentText().strip()
+        if profile is None or not name:
+            return 0
+        night = self.library.latest_night(name, profile)
+        if night is None:
+            return 0
+        return self.library.counts(night, name, profile)[FrameKind.LIGHT]
 
     def _status_text(self, target: QWidget | None) -> str:
         profile = self.profile()
@@ -202,7 +262,8 @@ class ImportPage(QWidget):
         counts = self.library.counts(night, name, profile)
         found = ", ".join(f"{counts[kind]} {kind.value}" for kind in self.needed_kinds())
         if target is None:
-            return f"Night of {night}, {name}: {found}. Ready to calibrate."
+            step = "stack" if self.is_lights_only() else "calibrate"
+            return f"Night of {night}, {name}: {found}. Ready to {step}."
         missing = next(kind for kind, button in self.buttons.items() if button is target)
         return f"Night of {night}, {name}: {found}. Next: select the {missing.value}."
 

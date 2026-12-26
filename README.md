@@ -75,6 +75,17 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Streamlined **Moon** / **Planets** video workflow (**Video → Finish**): direct video file picker
+  (`.mp4`, `.mts`, `.m2ts`, `.mov`, `.avi`, `.mkv`, `.ser`), `ffmpeg` frame extraction and
+  centring with a sharpest-frame thumbnail preview and configurable **Keep sharpest %** control
+  before stacking in PSS — no folder-picker confusion or flats prompt.
+- Simplified default paths with an **Advanced** toggle: **Moon HDR** defaults to a lights-only
+  **Import → Stack → Finish** path and auto-fills the target name (`Moon` / `Moon HDR` / `Planets`)
+  so you don't retype it; turning on **Advanced** exposes full planning, RAW bursts and optional
+  calibration (darks/flats/bias).
+- Lights-count-aware calibration recommendations showing diminishing returns by subject and light
+  count, visible even in the simplified workflow.
+
 ## Version 0.11.1 (December 2026)
 
 - Fix `ffprobe`/`ffmpeg`/PSS failing inside the `.deb` PyInstaller bundle when `LD_LIBRARY_PATH`

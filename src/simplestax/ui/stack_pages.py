@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from simplestax.engines import pss
 from simplestax.frames import FrameKind
 from simplestax.library import Library, Session
-from simplestax.planning import shutter_label
+from simplestax.planning import calibration_recommendation_note, shutter_label
 from simplestax.settings import Preferences
 from simplestax.stacking import (
     CALIBRATION_KINDS,
@@ -76,6 +76,7 @@ class CalibratePage(QWidget):
         super().__init__()
         self.preferences = preferences
         self.library = Library(preferences.library_root)
+        self._subject: Subject | None = None
         self._counts: dict[str, dict[FrameKind, int]] = {}
 
         self.subject_name = QComboBox()
@@ -114,6 +115,10 @@ class CalibratePage(QWidget):
         self.subject_name.currentTextChanged.connect(self._load_sessions)
         self.sessions.itemChanged.connect(self._refresh_advice)
         self.refresh()
+
+    def set_subject(self, current: Subject) -> None:
+        self._subject = current
+        self._refresh_advice()
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt override
         self.refresh()
@@ -176,6 +181,9 @@ class CalibratePage(QWidget):
             self.advice.setText("Import lights with a subject name first, then tick a night.")
         else:
             lines = calibration_advice(available, self.chosen_use())
+            if self._subject is not None:
+                lights = sum(s.lights for s in sessions)
+                lines.append(calibration_recommendation_note(self._subject, lights))
             self.advice.setText("<br>".join(lines))
         self.next_button.setEnabled(bool(sessions))
         mark_next_step(self.next_button, bool(sessions))

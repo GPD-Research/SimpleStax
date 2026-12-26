@@ -39,6 +39,7 @@ class StackJob:
     subject: str = ""
     flatten: bool = True
     workflow: str = ""  # the Subject key, e.g. "lunar"
+    stack_percent: int = 10  # sharpest-% kept by PSS for planetary/lunar stacks
 
     @property
     def light_count(self) -> int:

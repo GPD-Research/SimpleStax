@@ -376,3 +376,73 @@ def test_system_env_strips_pyinstaller_ld_library_path(monkeypatch):
     monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/custom/lib")
     env2 = planetary._system_env()
     assert env2["LD_LIBRARY_PATH"] == "/custom/lib" and "LD_LIBRARY_PATH_ORIG" not in env2
+
+
+def test_frame_sharpness_ranks_sharp_above_blurred():
+    from scipy import ndimage
+
+    yy, xx = np.mgrid[0:128, 0:128]
+    sharp = np.repeat((((xx // 8 + yy // 8) % 2) * 200).astype(np.uint8)[..., None], 3, axis=2)
+    blurred = ndimage.gaussian_filter(sharp, sigma=(4.0, 4.0, 0.0))
+    assert planetary.frame_sharpness(sharp) > planetary.frame_sharpness(blurred) * 5
+
+
+def test_extract_preview_ranks_frames_and_writes_thumbnails(tmp_path, monkeypatch):
+    import tifffile
+
+    clip = tmp_path / "moon.mts"
+    clip.write_bytes(b"mts")
+    out = tmp_path / "out"
+
+    def fake_prepare(video, folder, progress, ffmpeg=None, ffprobe=None):
+        folder.mkdir(parents=True, exist_ok=True)
+        # Frame 1: flat grey (blurry), Frame 2: crisp checkerboard (sharpest)
+        flat = np.full((64, 64, 3), 120, dtype=np.uint8)
+        yy, xx = np.mgrid[0:64, 0:64]
+        crisp = np.repeat((((xx // 4 + yy // 4) % 2) * 220).astype(np.uint8)[..., None], 3, axis=2)
+        tifffile.imwrite(folder / "frame_00001.tif", flat)
+        tifffile.imwrite(folder / "frame_00002.tif", crisp)
+        progress(1.0, "done")
+        return []
+
+    monkeypatch.setattr(planetary, "prepare_video", fake_prepare)
+    events = []
+    result = planetary.extract_preview(clip, out, events.append, top_n=2)
+    assert result["extracted"] == 2 and not result["direct"]
+    assert result["thumbnails"][0]["frame"] == "frame_00002.tif"
+    assert Path(result["thumbnails"][0]["path"]).exists()
+
+    ser = tmp_path / "saturn.ser"
+    ser.write_bytes(b"ser")
+    ser_res = planetary.extract_preview(ser, out, events.append)
+    assert ser_res["direct"] is True and ser_res["frames_dir"] == str(ser)
+
+
+def test_planetary_run_accepts_pre_extracted_folder_and_stack_percent(tmp_path):
+    frames_dir = tmp_path / "extracted"
+    frames_dir.mkdir()
+    (frames_dir / "frame_00001.tif").write_bytes(b"tif")
+    template = tmp_path / "stack16.fits"
+    template.write_bytes(fits16(disc()))
+    args_log = tmp_path / "pss_args.txt"
+    fake = tmp_path / "fake-pss"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import shutil, sys\n"
+        "from pathlib import Path\n"
+        f"Path({str(args_log)!r}).write_text(' '.join(sys.argv[1:]))\n"
+        "src = Path(sys.argv[1])\n"
+        f"shutil.copyfile({str(template)!r}, src.parent / f'{{src.name}}_pss.fits')\n"
+    )
+    fake.chmod(0o755)
+    job = StackJob(
+        groups=[FrameGroup("video", [str(frames_dir)])],
+        output=str(tmp_path / "out"),
+        subject="Moon",
+        workflow="lunar",
+        stack_percent=25,
+    )
+    result = planetary.run(job, lambda _m: None, executable=str(fake))
+    assert result["stack_percent"] == 25
+    assert "-s 25" in args_log.read_text()
+    assert frames_dir.exists()  # pre-extracted preview folder is preserved for re-stacking

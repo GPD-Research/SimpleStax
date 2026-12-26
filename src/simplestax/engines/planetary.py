@@ -403,7 +403,9 @@ def run(
                 continue
             source, pss_flat, move_stem = work, None, unit.stem
         elif isinstance(unit, Path):
-            source, pss_flat, share, move_stem = unit, flat, 0.0, unit.stem
+            source = unit
+            pss_flat = None if unit.is_dir() else flat
+            share, move_stem = 0.0, unit.stem
         else:
             group, raws = unit
             work = out / f"pss-frames-{group.night}".replace(".", "-")
@@ -421,10 +423,11 @@ def run(
         progress(share, f"{label}: starting PSS")
         made = pss.output_path(source, "fits")
         made.unlink(missing_ok=True)
+        stack_pct = max(1, min(100, int(job.stack_percent or pss.STACK_PERCENT)))
         job_pss = pss.PssJob(
             [source],
             stabilisation=stabilisation(job),
-            stack_percent=pss.STACK_PERCENT,
+            stack_percent=stack_pct,
             out_format="fits",
             flat=pss_flat,
         )
@@ -463,7 +466,7 @@ def run(
         "stacked": len(stacks),
         "stacks": stacks,
         "skipped": skipped,
-        "stack_percent": pss.STACK_PERCENT,
+        "stack_percent": stack_pct,
     }
 
 
@@ -492,6 +495,97 @@ def install(emit: Emit) -> dict:
     if found is None:
         raise EngineError("PSS installed but its launcher wasn't found.")
     return {"pss": found}
+
+
+def frame_sharpness(hwc: np.ndarray) -> float:
+    """Fast Laplacian-variance sharpness score on downsampled luminance of an HWC RGB frame."""
+    step = max(1, max(hwc.shape[:2]) // 512)
+    luma = hwc[::step, ::step].mean(axis=2).astype(np.float32)
+    return float(ndimage.laplace(luma).var())
+
+
+def extract_preview(
+    video: Path,
+    out: Path,
+    emit: Emit,
+    top_n: int = 8,
+    ffmpeg: str | None = None,
+    ffprobe: str | None = None,
+) -> dict:
+    """Extract & centre video frames, rank them by sharpness, and save thumbnails of the best."""
+    out.mkdir(parents=True, exist_ok=True)
+    if video.suffix.lower() == ".ser":
+        emit({"progress": 1.0, "message": f"{video.name}: SER goes straight to PSS"})
+        return {
+            "frames_dir": str(video),
+            "video": video.name,
+            "extracted": 0,
+            "skipped": [],
+            "thumbnails": [],
+            "direct": True,
+        }
+    frames_dir = out / "extracted"
+    if frames_dir.exists():
+        shutil.rmtree(frames_dir, ignore_errors=True)
+    skipped = prepare_video(
+        video,
+        frames_dir,
+        lambda f, m: emit({"progress": round(0.8 * f, 4), "message": m}),
+        ffmpeg=ffmpeg,
+        ffprobe=ffprobe,
+    )
+    tiffs = sorted(frames_dir.glob("*.tif"))
+    scored: list[tuple[float, Path]] = []
+    for i, path in enumerate(tiffs):
+        if i % 20 == 0:
+            emit(
+                {
+                    "progress": round(0.8 + 0.15 * i / max(len(tiffs), 1), 4),
+                    "message": f"ranking sharpness ({i + 1}/{len(tiffs)})",
+                }
+            )
+        scored.append((frame_sharpness(tifffile.imread(path)), path))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    thumb_dir = out / "preview_thumbs"
+    if thumb_dir.exists():
+        shutil.rmtree(thumb_dir, ignore_errors=True)
+    thumb_dir.mkdir(parents=True, exist_ok=True)
+    thumbnails: list[dict] = []
+    for rank, (score, path) in enumerate(scored[:top_n], start=1):
+        hwc = tifffile.imread(path)
+        step = max(1, max(hwc.shape[:2]) // 240)
+        small = np.moveaxis(hwc[::step, ::step], -1, 0).astype(np.float32) / 255.0
+        thumb = thumb_dir / f"rank_{rank:02d}.png"
+        write_png(thumb, np.clip(small, 0.0, 1.0))
+        thumbnails.append({"path": str(thumb), "frame": path.name, "score": round(score, 1)})
+    emit({"progress": 1.0, "message": f"extracted {len(tiffs)} frames"})
+    return {
+        "frames_dir": str(frames_dir),
+        "video": video.name,
+        "extracted": len(tiffs),
+        "skipped": skipped,
+        "thumbnails": thumbnails,
+        "direct": False,
+    }
+
+
+def main_extract(argv: list[str]) -> int:
+    def emit(message: dict) -> None:
+        print(json.dumps(message), flush=True)
+
+    if len(argv) != 2:
+        print("usage: simplestax --engine planetary-extract VIDEO OUT_DIR", file=sys.stderr)
+        return 2
+    try:
+        emit({"result": extract_preview(Path(argv[0]), Path(argv[1]), emit)})
+    except EngineError as error:
+        emit({"error": str(error)})
+        return 1
+    except Exception as error:
+        traceback.print_exc()
+        emit({"error": f"{type(error).__name__}: {error}"})
+        return 1
+    return 0
 
 
 def main(argv: list[str], installing: bool = False) -> int:

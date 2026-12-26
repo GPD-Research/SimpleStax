@@ -2,9 +2,32 @@ from simplestax.stages import Stage
 from simplestax.ui.main_window import MainWindow
 
 
-def test_guided_steps_follow_the_per_subject_switch(qapp, preferences):
+def test_streamlined_default_workflows_and_advanced_toggle(qapp, preferences):
     window = MainWindow(preferences)
-    assert window.visible_stages() == list(Stage)
+    # Default subject is Planets (planetary): simplified 2-step Video -> Finish flow.
+    assert window.visible_stages() == [Stage.VIDEO, Stage.FINISH]
+    assert window.current_stage() is Stage.VIDEO
+    assert window.import_page.subject_name.currentText() == "Planets"
+
+    window.subject_box.setCurrentIndex(window.subject_box.findData("lunar"))
+    assert window.visible_stages() == [Stage.VIDEO, Stage.FINISH]
+    assert window.import_page.subject_name.currentText() == "Moon"
+
+    # Moon HDR defaults to lights-only Import -> Stack -> Finish (no Calibrate).
+    window.subject_box.setCurrentIndex(window.subject_box.findData("lunar_hdr"))
+    assert window.visible_stages() == [Stage.IMPORT, Stage.STACK, Stage.FINISH]
+    assert window.import_page.subject_name.currentText() == "Moon HDR"
+
+    # Turning on Advanced restores full Import / Calibrate / Stack / Finish controls.
+    window.advanced_box.setChecked(True)
+    assert Stage.CALIBRATE in window.visible_stages()
+
+
+def test_guided_steps_follow_the_per_subject_switch(qapp, preferences):
+    preferences.last_subject = "galaxy"
+    window = MainWindow(preferences)
+    deep_sky_stages = [s for s in Stage if s is not Stage.VIDEO]
+    assert window.visible_stages() == deep_sky_stages
     assert window.current_stage() is Stage.PLAN
 
     window.guided_box.setChecked(False)
@@ -12,22 +35,55 @@ def test_guided_steps_follow_the_per_subject_switch(qapp, preferences):
     assert window.current_stage() is Stage.IMPORT
     assert preferences.wizard_enabled(window.subject.key) is False
 
-    window.subject_box.setCurrentIndex(window.subject_box.findData("galaxy"))
+    window.subject_box.setCurrentIndex(window.subject_box.findData("nebula"))
     assert window.guided and Stage.PLAN in window.visible_stages()
 
-    window.subject_box.setCurrentIndex(window.subject_box.findData("planetary"))
+    window.subject_box.setCurrentIndex(window.subject_box.findData("galaxy"))
     assert not window.guided
 
 
 def test_skip_to_import(qapp, preferences):
+    preferences.last_subject = "nebula"
     window = MainWindow(preferences)
     window.plan_page.skip_requested.emit()
     assert window.current_stage() is Stage.IMPORT
 
 
 def test_wizard_off_on_start(qapp, preferences):
+    preferences.last_subject = "nebula"
     preferences.wizard_on_start = False
     assert MainWindow(preferences).current_stage() is Stage.IMPORT
+
+
+def test_video_page_preview_and_keep_percent(qapp, preferences, tmp_path):
+    window = MainWindow(preferences)
+    clip = tmp_path / "moon.MTS"
+    clip.write_bytes(b"mts")
+    window.video_page.set_video(clip)
+    assert window.video_page.extract_button.isEnabled()
+    assert not window.video_page.stack_button.isEnabled()
+
+    thumb = tmp_path / "rank_01.png"
+    from PySide6.QtGui import QImage
+
+    img = QImage(32, 32, QImage.Format.Format_RGB888)
+    img.fill(0xFFFFFF)
+    img.save(str(thumb))
+    window.video_page._mode = "extract"
+    window.video_page._handle_result(
+        {
+            "frames_dir": str(tmp_path),
+            "video": "moon.MTS",
+            "extracted": 42,
+            "skipped": [],
+            "thumbnails": [{"path": str(thumb), "frame": "frame_00001.tif", "score": 123.4}],
+            "direct": False,
+        }
+    )
+    assert "42" in window.video_page.status.text()
+    assert window.video_page.thumb_layout.count() == 1
+    window.video_page.keep_percent.setValue(20)
+    assert window.video_page.keep_percent.value() == 20
 
 
 def test_plan_feeds_the_shoot_checklist(qapp, preferences):

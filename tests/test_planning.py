@@ -52,10 +52,25 @@ def test_deep_sky_calibration_is_clamped(lights):
     assert plan.total == lights + plan.darks + plan.flats + plan.bias
 
 
-def test_planetary_needs_flats_only():
+def test_planetary_and_lunar_hdr_default_to_lights_only():
     plan = recommend_calibration(subject("planetary"), 5000)
-    assert (plan.darks, plan.bias) == (0, 0)
-    assert plan.flats > 0
+    assert (plan.darks, plan.flats, plan.bias) == (0, 0, 0)
+    adv = recommend_calibration(subject("planetary"), 5000, advanced=True)
+    assert (adv.darks, adv.bias) == (0, 0) and adv.flats > 0
+    hdr = recommend_calibration(subject("lunar_hdr"), 3)
+    assert (hdr.darks, hdr.flats, hdr.bias) == (0, 0, 0)
+
+
+def test_calibration_scales_with_lights_count_and_gives_advice():
+    from simplestax.planning import calibration_recommendation_note
+
+    small = recommend_calibration(subject("galaxy"), 12)
+    large = recommend_calibration(subject("galaxy"), 120)
+    assert small.darks < large.darks and small.flats < large.flats and small.bias < large.bias
+    assert small.darks == 12
+    assert "12 light(s)" in calibration_recommendation_note(subject("galaxy"), 12)
+    assert "lights-only" in calibration_recommendation_note(subject("lunar"), 100)
+    assert "lights-only" in calibration_recommendation_note(subject("lunar_hdr"), 3)
 
 
 def test_rejects_no_lights():
