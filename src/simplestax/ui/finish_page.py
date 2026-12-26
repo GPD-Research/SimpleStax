@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QProcess, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QImage, QPixmap
+from PySide6.QtCore import QProcess, Qt, QTimer
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFormLayout,
@@ -24,7 +25,12 @@ from simplestax.finish import FinishSettings, Measurements, auto_settings, finis
 from simplestax.output import read_fits
 from simplestax.stacking import engine_command, parse_engine_line
 from simplestax.stages import Stage
-from simplestax.ui.widgets import ProgressMeter, mark_next_step
+from simplestax.ui.widgets import (
+    ImageViewerDialog,
+    ProgressMeter,
+    mark_next_step,
+    reveal_in_file_manager,
+)
 
 PREVIEW_PIXELS = 1_200_000
 PREVIEW_WIDTH = 720
@@ -173,12 +179,19 @@ class FinishPage(QWidget):
             "finished.png next to it."
         )
         self.export_button.clicked.connect(self.export)
-        self.open_button = QPushButton("Open folder")
-        self.open_button.setToolTip("Show the finished image in the file manager.")
+        self.view_button = QPushButton("View full size")
+        self.view_button.setToolTip(
+            "Open the finished image in a zoomable viewer (scroll to zoom, drag to pan)."
+        )
+        self.view_button.clicked.connect(self.open_viewer)
+        self.open_button = QPushButton("Show in file manager")
+        self.open_button.setToolTip("Open the file browser with finished.tif highlighted.")
         self.open_button.clicked.connect(self._open_folder)
         self.meter = ProgressMeter()
         self.status = QLabel()
         self.status.setWordWrap(True)
+        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self.status.linkActivated.connect(self._link_clicked)
 
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
@@ -191,6 +204,7 @@ class FinishPage(QWidget):
         buttons.addWidget(self.reset_button)
         buttons.addStretch()
         buttons.addWidget(self.export_button)
+        buttons.addWidget(self.view_button)
         buttons.addWidget(self.open_button)
         controls.addLayout(buttons)
         controls.addWidget(self.meter)
@@ -275,8 +289,10 @@ class FinishPage(QWidget):
         self.reset_button.setEnabled(loaded)
         for slider in self.sliders.values():
             slider.setEnabled(loaded)
+        self.view_button.setEnabled(self.result is not None)
         self.open_button.setEnabled(self.result is not None)
         mark_next_step(self.export_button, loaded and self.result is None)
+        mark_next_step(self.view_button, self.result is not None)
 
     def export(self) -> None:
         if self.stack is None or self.measurements is None or self._process is not None:
@@ -319,7 +335,14 @@ class FinishPage(QWidget):
             self._error = str(message["error"])
         elif "result" in message:
             self.result = message["result"]
-            self.status.setText(f"Saved {self.result['tiff']} and {Path(self.result['png']).name}.")
+            tiff = Path(self.result["tiff"])
+            png = Path(self.result["png"])
+            self.status.setText(
+                f'Saved <a href="reveal">{escape(tiff.name)}</a> '
+                f'and <a href="view">{escape(png.name)}</a> '
+                f'(<a href="reveal">Show in file manager</a> · '
+                f'<a href="view">View full size</a>).'
+            )
 
     def _finished(self, *_args) -> None:
         self._read()
@@ -332,6 +355,20 @@ class FinishPage(QWidget):
         self._process = None
         self._update_buttons()
 
+    def _link_clicked(self, target: str) -> None:
+        if target == "view":
+            self.open_viewer()
+        elif target == "reveal":
+            self._open_folder()
+
+    def open_viewer(self) -> None:
+        if not self.result:
+            return
+        png = Path(self.result["png"])
+        tiff = Path(self.result["tiff"])
+        dialog = ImageViewerDialog(png if png.exists() else tiff, reveal_path=tiff, parent=self)
+        dialog.exec()
+
     def _open_folder(self) -> None:
         if self.result:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(self.result["tiff"]).parent)))
+            reveal_in_file_manager(Path(self.result["tiff"]))
