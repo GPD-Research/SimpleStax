@@ -304,24 +304,44 @@ class ImportPage(QWidget):
             return
         try:
             known = infos or {}
+            path_list = [Path(p) for p in paths]
+            total = len(path_list)
+            checked = 0
+
+            def _read_with_progress(path: Path) -> FrameInfo:
+                nonlocal checked
+                checked += 1
+                info = known.get(path)
+                if info is not None:
+                    return info
+                if total > 1 and (checked == 1 or checked % 10 == 0 or checked == total):
+                    self.meter.set_fraction(
+                        checked / total, f"Checking EXIF {checked}/{total} {path.name}"
+                    )
+                    QApplication.processEvents()
+                return read_info(path)
+
             items = self.library.plan_import(
-                paths,
+                path_list,
                 kind,
                 profile,
                 self.subject_name.currentText(),
-                reader=lambda path: known.get(path) or read_info(path),
+                reader=_read_with_progress,
             )
         except ValueError as error:
+            self.meter.finish()
             self.report.setText(str(error))
             return
         flagged = [item for item in items if item.problems]
         if flagged:
             choice = self.confirm(items, flagged)
             if choice == "cancel":
+                self.meter.finish()
                 return
             if choice == "matching":
                 items = [item for item in items if not item.problems]
         if not items:
+            self.meter.finish()
             return
         for button in self.buttons.values():
             button.setEnabled(False)
