@@ -75,6 +75,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 0.14.0 (December 2026)
+
 - Stack & Video: replaced the capped planetary keep-% box with a synchronized **Keep sharpest**
   slider and numeric input (`1–100%`) on both the **Video** and **Stack** pages, defaulting to
   **10%** for lunar/planetary lucky imaging and **100%** for deep sky (wired into both PSS and the
