@@ -33,7 +33,7 @@ from simplestax.ui.widgets import (
     reveal_in_file_manager,
 )
 
-PREVIEW_PIXELS = 2_400_000
+PREVIEW_PIXELS = 1_200_000
 PREVIEW_WIDTH = 720
 
 
