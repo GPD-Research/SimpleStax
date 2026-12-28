@@ -423,7 +423,13 @@ def run(
         progress(share, f"{label}: starting PSS")
         made = pss.output_path(source, "fits")
         made.unlink(missing_ok=True)
-        stack_pct = max(1, min(100, int(job.stack_percent or pss.STACK_PERCENT)))
+        stack_pct = max(
+            1,
+            min(
+                100,
+                int(job.stack_percent if job.stack_percent is not None else pss.STACK_PERCENT),
+            ),
+        )
         job_pss = pss.PssJob(
             [source],
             stabilisation=stabilisation(job),

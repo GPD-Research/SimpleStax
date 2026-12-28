@@ -39,7 +39,7 @@ class StackJob:
     subject: str = ""
     flatten: bool = True
     workflow: str = ""  # the Subject key, e.g. "lunar"
-    stack_percent: int = 10  # sharpest-% kept by PSS for planetary/lunar stacks
+    stack_percent: int | None = None  # sharpest-% kept (default: 10% planetary, 100% deep-sky)
 
     @property
     def light_count(self) -> int:
@@ -68,6 +68,7 @@ def plan_job(
     output: Path,
     kappa: float = DEFAULT_KAPPA,
     flatten: bool = True,
+    stack_percent: int | None = None,
 ) -> StackJob:
     groups = []
     for session in sessions:
@@ -87,7 +88,12 @@ def plan_job(
             )
         )
     return StackJob(
-        groups=groups, output=str(output), kappa=kappa, subject=subject, flatten=flatten
+        groups=groups,
+        output=str(output),
+        kappa=kappa,
+        subject=subject,
+        flatten=flatten,
+        stack_percent=stack_percent,
     )
 
 

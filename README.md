@@ -79,6 +79,10 @@ summer and a winter session never share darks.
   zoom-and-pan viewer (up to **3200%** zoom, `Fit` / `100%` / `400%` / `Zoom +/−`, scroll to zoom,
   drag to pan, double-click to toggle Fit/100%, preserving zoom & pan while adjusting Finish
   sliders) and made **Video** sharpest-frame thumbnails clickable to inspect at full resolution.
+- Stack & Video: replaced the capped planetary keep-% box with a synchronized **Keep sharpest**
+  slider and numeric input (`1–100%`) on both the **Video** and **Stack** pages, defaulting to
+  **10%** for lunar/planetary lucky imaging and **100%** for deep sky (wired into both PSS and the
+  deep-sky engine so you can compare renders at any percentage).
 
 ## Version 0.13.0 (December 2026)
 

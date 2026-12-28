@@ -37,7 +37,12 @@ from simplestax.stacking import (
 )
 from simplestax.stages import Stage
 from simplestax.subjects import Engine, Subject
-from simplestax.ui.widgets import ProgressMeter, ZoomablePreview, mark_next_step
+from simplestax.ui.widgets import (
+    KeepPercentControl,
+    ProgressMeter,
+    ZoomablePreview,
+    mark_next_step,
+)
 
 KIND_USE_TIPS = {
     FrameKind.DARK: "Subtract the master dark: hot pixels, amp glow and the zero level.",
@@ -213,6 +218,11 @@ class StackPage(QWidget):
 
         self.summary = QLabel("Pick the nights to stack on the Calibrate step.")
         self.summary.setWordWrap(True)
+        self.keep_percent = KeepPercentControl(default=100)
+        self.keep_percent.setToolTip(
+            "Percentage of the sharpest frames to stack (1–100%). Deep-sky defaults to 100%; "
+            "lunar/planetary lucky imaging defaults to 10%. Raise or lower to compare test renders."
+        )
         self.kappa = QDoubleSpinBox(minimum=1.5, maximum=6.0, value=DEFAULT_KAPPA, singleStep=0.5)
         self.kappa.setToolTip(
             "Outlier rejection: a pixel is dropped from one frame when it is this many standard "
@@ -256,6 +266,7 @@ class StackPage(QWidget):
         self.preview = ZoomablePreview()
 
         form = self.form = QFormLayout()
+        form.addRow("Keep sharpest", self.keep_percent)
         form.addRow("Rejection (sigma)", self.kappa)
         form.addRow("", self.flatten)
         buttons = QHBoxLayout()
@@ -282,12 +293,17 @@ class StackPage(QWidget):
     def set_subject(self, subject: Subject) -> None:
         self._engine = subject.engine
         self._workflow = subject.key
-        for row in range(self.form.rowCount()):
+        self.form.setRowVisible(0, self._engine in (Engine.DEEP_SKY, Engine.PLANETARY))
+        for row in range(1, self.form.rowCount()):
             self.form.setRowVisible(row, self._engine is Engine.DEEP_SKY)
+        if self._engine is Engine.PLANETARY:
+            self.keep_percent.setValue(pss.STACK_PERCENT)
+        elif self._engine is Engine.DEEP_SKY:
+            self.keep_percent.setValue(100)
         if self._engine is Engine.PLANETARY:
             tip = (
                 "Stack each video with PlanetarySystemStacker: rank the frames, keep the sharpest "
-                f"{pss.STACK_PERCENT}% and align them patch by patch."
+                "percentage and align them patch by patch."
             )
         elif self._engine is Engine.LUNAR_HDR:
             tip = (
@@ -344,6 +360,7 @@ class StackPage(QWidget):
             out,
             self.kappa.value(),
             self.flatten.isChecked(),
+            stack_percent=self.keep_percent.value(),
         )
         job.workflow = self._workflow
         out.mkdir(parents=True, exist_ok=True)
@@ -424,12 +441,22 @@ class StackPage(QWidget):
                 f"Saved {result['fits']} and {Path(result['tiff']).name}.",
             ]
         else:
+            pct = result.get("stack_percent")
+            keep_note = f" (sharpest {pct}%)" if pct is not None and pct < 100 else ""
             lines = [
-                f"Stacked {result['stacked']} lights; {result['rejected_percent']}% of samples "
-                "rejected as outliers.",
+                f"Stacked {result['stacked']} lights{keep_note}; {result['rejected_percent']}% "
+                "of samples rejected as outliers.",
                 f"Saved {result['fits']} and {Path(result['tiff']).name}.",
             ]
-        lines += [f"Skipped {name}: {why}" for name, why in result.get("skipped", [])]
+        skipped = result.get("skipped", [])
+        cutoff = [item for item in skipped if "below sharpest " in item[1]]
+        other = [item for item in skipped if "below sharpest " not in item[1]]
+        if cutoff:
+            lines.append(f"Dropped {len(cutoff)} frame(s) {cutoff[0][1]}.")
+        for name, why in other[:5]:
+            lines.append(f"Skipped {name}: {why}")
+        if len(other) > 5:
+            lines.append(f"… and {len(other) - 5} more skipped.")
         self.status.setText("<br>".join(lines))
         pixmap = QPixmap(result["preview"])
         if not pixmap.isNull():
