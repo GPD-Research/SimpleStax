@@ -75,6 +75,11 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Plan: added a built-in offline declination catalogue of the top 53 Messier astrophotography
+  targets (accepting `M42`, `M 42`, `Messier 42`, or common names like `Orion Nebula` and
+  `Andromeda`) as the default lookup, with SIMBAD TAP fallback (and normalized catalog spacing) for
+  unlisted targets.
+
 ## Version 0.14.0 (December 2026)
 
 - Stack & Video: replaced the capped planetary keep-% box with a synchronized **Keep sharpest**

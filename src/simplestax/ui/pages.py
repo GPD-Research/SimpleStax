@@ -106,7 +106,11 @@ class PlanPage(QWidget):
                 "How far the target is from the celestial equator. Stars near the pole move "
                 "slower, so longer exposures stay sharp.",
             ),
-            (self.lookup_button, "Ask SIMBAD for the target's position and fill the declination."),
+            (
+                self.lookup_button,
+                "Look up the target's declination (built-in Messier catalogue, "
+                "with SIMBAD fallback).",
+            ),
             (self.manufacturer, "Camera maker; pick one to fill the sensor size from a table."),
             (self.sensor_format, "Sensor format for that maker; Custom keeps your own numbers."),
             (self.lights, "How many light frames you plan to shoot. More frames, less noise."),
@@ -188,7 +192,7 @@ class PlanPage(QWidget):
         name = " ".join(self.target.text().split())
         if not name or (self._lookup and self._lookup.isRunning()):
             return
-        self.target_status.setText(f"Looking up {name} in SIMBAD…")
+        self.target_status.setText(f"Looking up {name}…")
         self.lookup_button.setEnabled(False)
         self._lookup = TargetLookup(name, self._resolve)
         self._lookup.found.connect(self._target_found)
@@ -202,11 +206,13 @@ class PlanPage(QWidget):
     def _target_found(self, name: str, target: simbad.Target | None) -> None:
         self.lookup_button.setEnabled(True)
         if target is None:
-            self.target_status.setText(f"SIMBAD doesn't know “{name}”; enter the declination.")
+            self.target_status.setText(
+                f"Catalogue/SIMBAD doesn't know “{name}”; enter the declination."
+            )
             return
         self.declination.setValue(target.dec_deg)
         self.target_status.setText(
-            f"{target.name}: RA {target.ra_deg:.3f}°, Dec {target.dec_deg:+.2f}° (SIMBAD)."
+            f"{target.name}: RA {target.ra_deg:.3f}°, Dec {target.dec_deg:+.2f}° ({target.source})."
         )
 
     def _target_failed(self, name: str, reason: str) -> None:
