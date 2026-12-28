@@ -79,6 +79,9 @@ summer and a winter session never share darks.
   zoom-and-pan viewer (up to **3200%** zoom, `Fit` / `100%` / `400%` / `Zoom +/−`, scroll to zoom,
   drag to pan, double-click to toggle Fit/100%, preserving zoom & pan while adjusting Finish
   sliders) and made **Video** sharpest-frame thumbnails clickable to inspect at full resolution.
+
+## Version 0.15.0 (December 2026)
+
 - Plan: added a built-in offline declination catalogue of the top 53 Messier astrophotography
   targets (accepting `M42`, `M 42`, `Messier 42`, or common names like `Orion Nebula` and
   `Andromeda`) as the default lookup, with SIMBAD TAP fallback (and normalized catalog spacing) for
