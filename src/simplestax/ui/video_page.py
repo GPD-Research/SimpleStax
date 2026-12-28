@@ -6,8 +6,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QProcess, QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -32,7 +32,12 @@ from simplestax.stacking import (
 )
 from simplestax.stages import Stage
 from simplestax.subjects import Subject
-from simplestax.ui.widgets import KeepPercentControl, ProgressMeter, mark_next_step
+from simplestax.ui.widgets import (
+    ImageViewerDialog,
+    KeepPercentControl,
+    ProgressMeter,
+    mark_next_step,
+)
 
 
 class VideoPage(QWidget):
@@ -296,6 +301,7 @@ class VideoPage(QWidget):
             return
         count = payload.get("extracted", 0)
         thumbs = payload.get("thumbnails", [])
+        frames_dir = payload.get("frames_dir", "")
         self.status.setText(
             f"Extracted {count} centred frames from {payload['video']}. "
             f"Showing the top {len(thumbs)} sharpest — adjust Keep sharpest %, then click Stack."
@@ -304,15 +310,31 @@ class VideoPage(QWidget):
             card = QWidget()
             vbox = QVBoxLayout(card)
             vbox.setContentsMargins(4, 4, 4, 4)
-            img = QLabel()
-            pix = QPixmap(item["path"])
+            thumb_path = Path(item["path"])
+            frame_name = item.get("frame", "")
+            full_path = Path(frames_dir) / frame_name if frames_dir and frame_name else thumb_path
+            inspect_path = full_path if full_path.exists() else thumb_path
+            btn = QPushButton()
+            btn.setFlat(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setToolTip("Click to inspect this extracted frame at full resolution.")
+            pix = QPixmap(str(thumb_path))
             if not pix.isNull():
-                img.setPixmap(pix.scaled(140, 140, Qt.AspectRatioMode.KeepAspectRatio))
+                scaled = pix.scaled(140, 140, Qt.AspectRatioMode.KeepAspectRatio)
+                btn.setIcon(QIcon(scaled))
+                btn.setIconSize(QSize(scaled.width(), scaled.height()))
+                btn.setFixedSize(scaled.width() + 8, scaled.height() + 8)
+            btn.clicked.connect(lambda _checked=False, p=inspect_path: self._inspect_frame(p))
             caption = QLabel(f"#{rank}  score {item['score']:g}")
             caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            vbox.addWidget(img)
+            vbox.addWidget(btn, alignment=Qt.AlignmentFlag.AlignCenter)
             vbox.addWidget(caption)
             self.thumb_layout.addWidget(card)
+
+    def _inspect_frame(self, path: Path) -> None:
+        dialog = ImageViewerDialog(path, parent=self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.exec()
 
     def _finished(self, code: int, _status) -> None:
         process = self._process

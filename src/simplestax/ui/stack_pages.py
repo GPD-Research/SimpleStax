@@ -37,7 +37,12 @@ from simplestax.stacking import (
 )
 from simplestax.stages import Stage
 from simplestax.subjects import Engine, Subject
-from simplestax.ui.widgets import KeepPercentControl, ProgressMeter, mark_next_step
+from simplestax.ui.widgets import (
+    KeepPercentControl,
+    ProgressMeter,
+    ZoomablePreview,
+    mark_next_step,
+)
 
 KIND_USE_TIPS = {
     FrameKind.DARK: "Subtract the master dark: hot pixels, amp glow and the zero level.",
@@ -258,8 +263,7 @@ class StackPage(QWidget):
         self.meter = ProgressMeter()
         self.status = QLabel()
         self.status.setWordWrap(True)
-        self.preview = QLabel()
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview = ZoomablePreview()
 
         form = self.form = QFormLayout()
         form.addRow("Keep sharpest", self.keep_percent)
@@ -456,9 +460,7 @@ class StackPage(QWidget):
         self.status.setText("<br>".join(lines))
         pixmap = QPixmap(result["preview"])
         if not pixmap.isNull():
-            self.preview.setPixmap(
-                pixmap.scaledToWidth(720, Qt.TransformationMode.SmoothTransformation)
-            )
+            self.preview.setPixmap(pixmap)
         self.open_button.setEnabled(True)
         self._update_buttons()
         self.stacked.emit(result)

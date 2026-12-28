@@ -75,6 +75,11 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Stack, Finish & Video previews: replaced static previews on **Stack** and **Finish** with a live
+  zoom-and-pan viewer (up to **3200%** zoom, `Fit` / `100%` / `400%` / `Zoom +/−`, scroll to zoom,
+  drag to pan, double-click to toggle Fit/100%, preserving zoom & pan while adjusting Finish
+  sliders) and made **Video** sharpest-frame thumbnails clickable to inspect at full resolution.
+
 ## Version 0.15.0 (December 2026)
 
 - Plan: added a built-in offline declination catalogue of the top 53 Messier astrophotography
@@ -83,7 +88,6 @@ summer and a winter session never share darks.
   unlisted targets.
 
 ## Version 0.14.0 (December 2026)
-
 - Stack & Video: replaced the capped planetary keep-% box with a synchronized **Keep sharpest**
   slider and numeric input (`1–100%`) on both the **Video** and **Stack** pages, defaulting to
   **10%** for lunar/planetary lucky imaging and **100%** for deep sky (wired into both PSS and the
