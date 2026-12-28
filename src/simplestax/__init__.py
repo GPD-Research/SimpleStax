@@ -1,3 +1,3 @@
 """SimpleStax: guided calibration and stacking for astrophotography."""
 
-__version__ = "0.16.0"
+__version__ = "1.0.0-rc.1"

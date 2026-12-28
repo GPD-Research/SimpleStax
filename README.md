@@ -75,6 +75,10 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 1.0.0-rc.1 (December 2026)
+
+- Manual release
+
 ## Version 0.16.0 (December 2026)
 
 - Stack, Finish & Video previews: replaced static previews on **Stack** and **Finish** with a live
