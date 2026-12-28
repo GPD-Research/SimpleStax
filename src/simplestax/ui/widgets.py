@@ -90,8 +90,11 @@ class _ZoomView(QGraphicsView):
         self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self._zoom < 4.0)
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt override
-        factor = 1.25 if event.angleDelta().y() > 0 else 0.8
-        self.zoom_by(factor)
+        dy = event.angleDelta().y()
+        if dy == 0:
+            super().wheelEvent(event)
+            return
+        self.zoom_by(1.25 if dy > 0 else 0.8)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt override
         if self._fitted:
