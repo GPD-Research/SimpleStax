@@ -437,12 +437,22 @@ class StackPage(QWidget):
                 f"Saved {result['fits']} and {Path(result['tiff']).name}.",
             ]
         else:
+            pct = result.get("stack_percent")
+            keep_note = f" (sharpest {pct}%)" if pct is not None and pct < 100 else ""
             lines = [
-                f"Stacked {result['stacked']} lights; {result['rejected_percent']}% of samples "
-                "rejected as outliers.",
+                f"Stacked {result['stacked']} lights{keep_note}; {result['rejected_percent']}% "
+                "of samples rejected as outliers.",
                 f"Saved {result['fits']} and {Path(result['tiff']).name}.",
             ]
-        lines += [f"Skipped {name}: {why}" for name, why in result.get("skipped", [])]
+        skipped = result.get("skipped", [])
+        cutoff = [item for item in skipped if "below sharpest " in item[1]]
+        other = [item for item in skipped if "below sharpest " not in item[1]]
+        if cutoff:
+            lines.append(f"Dropped {len(cutoff)} frame(s) {cutoff[0][1]}.")
+        for name, why in other[:5]:
+            lines.append(f"Skipped {name}: {why}")
+        if len(other) > 5:
+            lines.append(f"… and {len(other) - 5} more skipped.")
         self.status.setText("<br>".join(lines))
         pixmap = QPixmap(result["preview"])
         if not pixmap.isNull():
