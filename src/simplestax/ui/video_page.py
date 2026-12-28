@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -33,7 +32,7 @@ from simplestax.stacking import (
 )
 from simplestax.stages import Stage
 from simplestax.subjects import Subject
-from simplestax.ui.widgets import ProgressMeter, mark_next_step
+from simplestax.ui.widgets import KeepPercentControl, ProgressMeter, mark_next_step
 
 
 class VideoPage(QWidget):
@@ -70,9 +69,10 @@ class VideoPage(QWidget):
         pick_row.addWidget(self.video_path, 1)
         pick_row.addWidget(self.browse_button)
 
-        self.keep_percent = QSpinBox(minimum=5, maximum=50, value=pss.STACK_PERCENT, suffix="%")
+        self.keep_percent = KeepPercentControl(default=pss.STACK_PERCENT)
         self.keep_percent.setToolTip(
-            "Percentage of the sharpest extracted frames that PSS keeps and stacks."
+            "Percentage of the sharpest extracted frames that PSS keeps and stacks (1–100%). "
+            "Recommended: 10–25% for turbulent seeing; raise up to 100% on very steady nights."
         )
         self.extract_button = QPushButton("Extract & Preview")
         self.extract_button.setToolTip(
