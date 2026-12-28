@@ -314,7 +314,7 @@ def accumulate_clipped(
             others_var = (var - dev * dev * n / (n - 1)) / (n - 2)
             spread = np.sqrt(np.maximum(others_var, 0))
             limit = rejection_thresholds(kappa, int(count.max()))[count[:, rows]]
-            ok = np.abs(xs - others_mean) <= limit * spread + 1e-6
+            ok = (count[:, rows] < 3) | (np.abs(xs - others_mean) <= limit * spread + 1e-6)
         ok = valid & ok
         rejected += int(np.count_nonzero(valid & ~ok))
         total[:, rows] += np.where(ok, xs, 0)
