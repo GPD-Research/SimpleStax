@@ -6,8 +6,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt, Signal
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QProcess, QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -33,7 +33,7 @@ from simplestax.stacking import (
 )
 from simplestax.stages import Stage
 from simplestax.subjects import Subject
-from simplestax.ui.widgets import ProgressMeter, mark_next_step
+from simplestax.ui.widgets import ImageViewerDialog, ProgressMeter, mark_next_step
 
 
 class VideoPage(QWidget):
@@ -304,15 +304,28 @@ class VideoPage(QWidget):
             card = QWidget()
             vbox = QVBoxLayout(card)
             vbox.setContentsMargins(4, 4, 4, 4)
-            img = QLabel()
-            pix = QPixmap(item["path"])
+            frame_path = Path(item["path"])
+            btn = QPushButton()
+            btn.setFlat(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setToolTip("Click to inspect this extracted frame in the zoomable viewer.")
+            pix = QPixmap(str(frame_path))
             if not pix.isNull():
-                img.setPixmap(pix.scaled(140, 140, Qt.AspectRatioMode.KeepAspectRatio))
+                scaled = pix.scaled(140, 140, Qt.AspectRatioMode.KeepAspectRatio)
+                btn.setIcon(QIcon(scaled))
+                btn.setIconSize(QSize(scaled.width(), scaled.height()))
+                btn.setFixedSize(scaled.width() + 8, scaled.height() + 8)
+            btn.clicked.connect(lambda _checked=False, p=frame_path: self._inspect_frame(p))
             caption = QLabel(f"#{rank}  score {item['score']:g}")
             caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            vbox.addWidget(img)
+            vbox.addWidget(btn, alignment=Qt.AlignmentFlag.AlignCenter)
             vbox.addWidget(caption)
             self.thumb_layout.addWidget(card)
+
+    def _inspect_frame(self, path: Path) -> None:
+        dialog = ImageViewerDialog(path, parent=self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.exec()
 
     def _finished(self, code: int, _status) -> None:
         process = self._process

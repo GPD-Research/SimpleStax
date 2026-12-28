@@ -187,6 +187,24 @@ def test_finish_page_viewer_and_reveal_links(qapp, tmp_path, monkeypatch):
     viewer = ImageViewerDialog(png, reveal_path=tiff)
     viewer.view.zoom_by(2.0)
     assert viewer.view._zoom > 0
+    viewer.view.set_zoom(32.0)
+    assert viewer.view._zoom == pytest.approx(32.0)
+    assert viewer.zoom_label.text() == "3200%"
     viewer.view.reset_100()
     assert viewer.view._zoom == pytest.approx(1.0)
     viewer.close()
+
+
+def test_finish_preview_deep_zoom_preserves_zoom_on_rerender(qapp, tmp_path):
+    from simplestax.ui.finish_page import FinishPage
+
+    write_fits(tmp_path / "stack.fits", synthetic_stack())
+    page = FinishPage()
+    page.set_stack({"fits": str(tmp_path / "stack.fits")}, "galaxy")
+    page.preview.view.set_zoom(16.0)
+    assert page.preview.view._zoom == pytest.approx(16.0)
+    assert page.preview.zoom_label.text() == "1600%"
+    page.sliders["sharpen"].setValue(10)
+    page.render()
+    assert page.preview.view._zoom == pytest.approx(16.0)
+    page.close()

@@ -28,11 +28,12 @@ from simplestax.stages import Stage
 from simplestax.ui.widgets import (
     ImageViewerDialog,
     ProgressMeter,
+    ZoomablePreview,
     mark_next_step,
     reveal_in_file_manager,
 )
 
-PREVIEW_PIXELS = 1_200_000
+PREVIEW_PIXELS = 2_400_000
 PREVIEW_WIDTH = 720
 
 
@@ -148,8 +149,7 @@ class FinishPage(QWidget):
         heading.setWordWrap(True)
         self.summary = QLabel("Stack an image first; it opens here with an automatic finish.")
         self.summary.setWordWrap(True)
-        self.preview = QLabel()
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview = ZoomablePreview()
         self.preview.setMinimumWidth(PREVIEW_WIDTH)
 
         form = QFormLayout()
@@ -239,6 +239,7 @@ class FinishPage(QWidget):
             self._update_buttons()
             return
         self.meter.finish()
+        self.preview.clear()
         self.summary.setText(f"Finishing <b>{Path(result['fits']).parent}</b>.")
         self.reset()
 
@@ -278,10 +279,7 @@ class FinishPage(QWidget):
             return
         display = finish(self._small, self.settings(), self.measurements, scale=self._scale)
         pixmap = QPixmap.fromImage(to_qimage(display))
-        width = min(PREVIEW_WIDTH, max(self.preview.width(), 200))
-        self.preview.setPixmap(
-            pixmap.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
-        )
+        self.preview.setPixmap(pixmap, preserve_view=True)
 
     def _update_buttons(self) -> None:
         loaded = self.stack is not None and self._process is None

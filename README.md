@@ -75,6 +75,12 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Stack, Finish & Video previews: replaced static previews on **Stack** and **Finish** with a live
+  zoom-and-pan viewer (up to **3200%** zoom, `Fit` / `100%` / `400%` / `Zoom +/−`, scroll to zoom,
+  drag to pan, double-click to toggle Fit/100%, preserving zoom & pan while adjusting Finish
+  sliders), raised the Finish preview resolution to 2.4 MP, and made **Video** sharpest-frame
+  thumbnails clickable to inspect at full resolution.
+
 ## Version 0.13.0 (December 2026)
 
 - Finish: after exporting, clickable links and a **Show in file manager** button highlight

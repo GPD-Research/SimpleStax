@@ -3,11 +3,12 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, Qt, QUrl
+from PySide6.QtCore import QProcess, Qt, QUrl, Signal
 from PySide6.QtGui import (
     QDesktopServices,
     QFontDatabase,
     QImageReader,
+    QMouseEvent,
     QPainter,
     QPixmap,
     QWheelEvent,
@@ -15,6 +16,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QGraphicsPixmapItem,
     QGraphicsScene,
     QGraphicsView,
     QHBoxLayout,
@@ -67,7 +69,13 @@ def reveal_in_file_manager(path: Path) -> bool:
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
 
+MIN_ZOOM = 0.05
+MAX_ZOOM = 32.0
+
+
 class _ZoomView(QGraphicsView):
+    zoom_changed = Signal(float)
+
     def __init__(self, scene: QGraphicsScene) -> None:
         super().__init__(scene)
         self.setRenderHints(
@@ -76,31 +84,137 @@ class _ZoomView(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self._zoom = 1.0
+        self._fitted = True
+
+    def _sync_render_hint(self) -> None:
+        self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self._zoom < 4.0)
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt override
         factor = 1.25 if event.angleDelta().y() > 0 else 0.8
         self.zoom_by(factor)
 
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt override
+        if self._fitted:
+            self.reset_100()
+        else:
+            self.fit_image()
+        event.accept()
+
     def zoom_by(self, factor: float) -> None:
-        new_zoom = self._zoom * factor
-        if 0.05 <= new_zoom <= 20.0:
-            self._zoom = new_zoom
-            self.scale(factor, factor)
+        self.set_zoom(self._zoom * factor)
+
+    def set_zoom(self, level: float) -> None:
+        clamped = max(MIN_ZOOM, min(MAX_ZOOM, level))
+        if clamped == self._zoom and not self._fitted:
+            return
+        scale_by = clamped / self._zoom if self._zoom > 0 else clamped
+        self._zoom = clamped
+        self._fitted = False
+        self.scale(scale_by, scale_by)
+        self._sync_render_hint()
+        self.zoom_changed.emit(self._zoom)
 
     def reset_100(self) -> None:
         self.resetTransform()
         self._zoom = 1.0
+        self._fitted = False
+        self._sync_render_hint()
+        self.zoom_changed.emit(self._zoom)
 
     def fit_image(self) -> None:
         rect = self.scene().itemsBoundingRect()
         if not rect.isEmpty():
             self.resetTransform()
             self.fitInView(rect, Qt.AspectRatioMode.KeepAspectRatio)
-            self._zoom = self.transform().m11()
+            self._zoom = self.transform().m11() or 1.0
+            self._fitted = True
+            self._sync_render_hint()
+            self.zoom_changed.emit(self._zoom)
+
+
+def _zoom_toolbar(view: _ZoomView) -> tuple[QHBoxLayout, QLabel]:
+    fit_btn = QPushButton("Fit")
+    fit_btn.setToolTip("Fit the whole image inside the preview.")
+    fit_btn.clicked.connect(view.fit_image)
+    actual_btn = QPushButton("100%")
+    actual_btn.setToolTip("Show at 1:1 native pixels.")
+    actual_btn.clicked.connect(view.reset_100)
+    deep_btn = QPushButton("400%")
+    deep_btn.setToolTip("Zoom in to 400% to inspect fine detail (scroll for up to 3200%).")
+    deep_btn.clicked.connect(lambda: view.set_zoom(4.0))
+    zoom_in = QPushButton("Zoom +")
+    zoom_in.setToolTip("Zoom in (up to 3200%).")
+    zoom_in.clicked.connect(lambda: view.zoom_by(1.25))
+    zoom_out = QPushButton("Zoom −")
+    zoom_out.setToolTip("Zoom out.")
+    zoom_out.clicked.connect(lambda: view.zoom_by(0.8))
+    readout = QLabel("100%")
+    readout.setMinimumWidth(48)
+    readout.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    view.zoom_changed.connect(lambda z: readout.setText(f"{round(z * 100)}%"))
+
+    bar = QHBoxLayout()
+    bar.setContentsMargins(0, 0, 0, 0)
+    for btn in (fit_btn, actual_btn, deep_btn, zoom_in, zoom_out):
+        bar.addWidget(btn)
+    bar.addWidget(readout)
+    return bar, readout
+
+
+class ZoomablePreview(QWidget):
+    """Inline zoom-and-pan preview (up to 3200%) that preserves zoom across live re-renders."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._scene = QGraphicsScene(self)
+        self._item: QGraphicsPixmapItem | None = None
+        self._pixmap = QPixmap()
+        self.view = _ZoomView(self._scene)
+        self.view.setToolTip(
+            "Scroll to zoom (up to 3200%); click and drag to pan; double-click to toggle Fit/100%."
+        )
+        bar, self.zoom_label = _zoom_toolbar(self.view)
+        bar.addStretch()
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(bar)
+        layout.addWidget(self.view, 1)
+
+    def setPixmap(self, pixmap: QPixmap, *, preserve_view: bool = False) -> None:  # noqa: N802
+        same_size = (
+            self._item is not None
+            and not self._pixmap.isNull()
+            and not pixmap.isNull()
+            and self._pixmap.size() == pixmap.size()
+        )
+        self._pixmap = pixmap
+        if preserve_view and same_size and self._item is not None:
+            self._item.setPixmap(pixmap)
+            return
+        self._scene.clear()
+        self._item = None
+        if not pixmap.isNull():
+            self._item = self._scene.addPixmap(pixmap)
+            self._scene.setSceneRect(self._item.boundingRect())
+            self.view.fit_image()
+
+    def pixmap(self) -> QPixmap:
+        return self._pixmap
+
+    def clear(self) -> None:
+        self._scene.clear()
+        self._item = None
+        self._pixmap = QPixmap()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        if self.view._fitted and not self._pixmap.isNull():
+            self.view.fit_image()
 
 
 class ImageViewerDialog(QDialog):
-    """Simple zoom-and-pan viewer for inspecting a finished image at full resolution."""
+    """Simple zoom-and-pan viewer for inspecting an image at up to 3200% zoom."""
 
     def __init__(self, image_path: Path, reveal_path: Path | None = None, parent=None) -> None:
         super().__init__(parent)
@@ -124,27 +238,15 @@ class ImageViewerDialog(QDialog):
             reason = reader.errorString() or "unreadable image"
             scene.addText(f"Couldn't load {self.image_path.name}: {reason}")
         self.view = _ZoomView(scene)
-        self.view.setToolTip("Scroll to zoom; click and drag to pan.")
+        self.view.setToolTip(
+            "Scroll to zoom (up to 3200%); click and drag to pan; double-click to toggle Fit/100%."
+        )
 
-        fit_btn = QPushButton("Fit")
-        fit_btn.setToolTip("Fit the whole image inside the window.")
-        fit_btn.clicked.connect(self.view.fit_image)
-        actual_btn = QPushButton("100%")
-        actual_btn.setToolTip("Show at 1:1 native pixels.")
-        actual_btn.clicked.connect(self.view.reset_100)
-        zoom_in = QPushButton("Zoom +")
-        zoom_in.setToolTip("Zoom in.")
-        zoom_in.clicked.connect(lambda: self.view.zoom_by(1.25))
-        zoom_out = QPushButton("Zoom −")
-        zoom_out.setToolTip("Zoom out.")
-        zoom_out.clicked.connect(lambda: self.view.zoom_by(0.8))
         reveal_btn = QPushButton("Show in file manager")
-        reveal_btn.setToolTip("Open the file browser with the finished file selected.")
+        reveal_btn.setToolTip("Open the file browser with the file selected.")
         reveal_btn.clicked.connect(lambda: reveal_in_file_manager(self.reveal_path))
 
-        bar = QHBoxLayout()
-        for btn in (fit_btn, actual_btn, zoom_in, zoom_out):
-            bar.addWidget(btn)
+        bar, self.zoom_label = _zoom_toolbar(self.view)
         bar.addStretch()
         bar.addWidget(reveal_btn)
 
