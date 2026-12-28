@@ -75,6 +75,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 0.16.0 (December 2026)
+
 - Stack, Finish & Video previews: replaced static previews on **Stack** and **Finish** with a live
   zoom-and-pan viewer (up to **3200%** zoom, `Fit` / `100%` / `400%` / `Zoom +/−`, scroll to zoom,
   drag to pan, double-click to toggle Fit/100%, preserving zoom & pan while adjusting Finish
