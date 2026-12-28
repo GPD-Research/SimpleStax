@@ -397,15 +397,28 @@ def _run(job: StackJob, emit: Emit, reader: Reader, out: Path, work: Path) -> di
     if len(used) < 2:
         raise EngineError("fewer than two lights could be registered")
     stack_pct = max(1, min(100, int(job.stack_percent if job.stack_percent is not None else 100)))
+    dropped_any = False
     if stack_pct < 100 and len(used) > 2:
         keep_n = max(2, min(len(used), round(len(used) * stack_pct / 100)))
-        ranked = sorted(used, key=lambda item: item.sharpness, reverse=True)
-        selected = set(id(item) for item in ranked[:keep_n])
-        for item in ranked[keep_n:]:
-            skipped.append((item.path.name, f"below sharpest {stack_pct}% cutoff"))
-        used = [item for item in used if id(item) in selected]
+        if keep_n < len(used):
+            ranked = sorted(used, key=lambda item: item.sharpness, reverse=True)
+            selected = {id(item) for item in ranked[:keep_n]}
+            for item in ranked[keep_n:]:
+                skipped.append((item.path.name, f"below sharpest {stack_pct}% cutoff"))
+            used = [item for item in used if id(item) in selected]
+            dropped_any = True
+        else:
+            selected = {id(item) for item in used}
     else:
         selected = {id(item) for item in used}
+    if dropped_any:
+        count = np.zeros(count.shape, np.uint16)
+        mean = np.zeros(mean.shape, np.float32)
+        m2 = np.zeros(m2.shape, np.float32)
+        for light in used:
+            _, _, rgb = prepared(light)
+            aligned = warp(rgb, light.matrix) + light.offset
+            accumulate(aligned, count, mean, m2)
     total = np.zeros(count.shape, np.float32)
     kept = np.zeros(count.shape, np.uint16)
     rejected = 0
