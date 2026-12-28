@@ -28,6 +28,9 @@ def test_builtin_catalog_resolves_offline_without_network():
     m41 = resolve("M41", fetch=no_net)
     assert m41 is not None and m41.dec_deg == pytest.approx(-20.7567)
 
+    m81 = resolve("Bode\u2019s Galaxy", fetch=no_net)
+    assert m81 is not None and m81.dec_deg == pytest.approx(69.0653)
+
 
 def test_resolve_falls_back_to_simbad_for_unlisted_targets():
     target = resolve("NGC7000", fetch=_answer([["NGC  7000", 314.683, 44.318]]))

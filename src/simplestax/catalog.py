@@ -85,7 +85,7 @@ _MESSIER_RE = re.compile(r"^(?:m|messier)\s*0*(\d+)$", re.IGNORECASE)
 
 
 def _norm(text: str) -> str:
-    cleaned = " ".join(text.strip().lower().replace("'", "").split())
+    cleaned = " ".join(text.strip().lower().replace("'", "").replace("\u2019", "").split())
     match = _MESSIER_RE.match(cleaned)
     if match:
         return f"m {int(match.group(1))}"
