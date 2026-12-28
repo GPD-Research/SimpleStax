@@ -296,6 +296,7 @@ class VideoPage(QWidget):
             return
         count = payload.get("extracted", 0)
         thumbs = payload.get("thumbnails", [])
+        frames_dir = payload.get("frames_dir", "")
         self.status.setText(
             f"Extracted {count} centred frames from {payload['video']}. "
             f"Showing the top {len(thumbs)} sharpest — adjust Keep sharpest %, then click Stack."
@@ -304,18 +305,21 @@ class VideoPage(QWidget):
             card = QWidget()
             vbox = QVBoxLayout(card)
             vbox.setContentsMargins(4, 4, 4, 4)
-            frame_path = Path(item["path"])
+            thumb_path = Path(item["path"])
+            frame_name = item.get("frame", "")
+            full_path = Path(frames_dir) / frame_name if frames_dir and frame_name else thumb_path
+            inspect_path = full_path if full_path.exists() else thumb_path
             btn = QPushButton()
             btn.setFlat(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setToolTip("Click to inspect this extracted frame in the zoomable viewer.")
-            pix = QPixmap(str(frame_path))
+            btn.setToolTip("Click to inspect this extracted frame at full resolution.")
+            pix = QPixmap(str(thumb_path))
             if not pix.isNull():
                 scaled = pix.scaled(140, 140, Qt.AspectRatioMode.KeepAspectRatio)
                 btn.setIcon(QIcon(scaled))
                 btn.setIconSize(QSize(scaled.width(), scaled.height()))
                 btn.setFixedSize(scaled.width() + 8, scaled.height() + 8)
-            btn.clicked.connect(lambda _checked=False, p=frame_path: self._inspect_frame(p))
+            btn.clicked.connect(lambda _checked=False, p=inspect_path: self._inspect_frame(p))
             caption = QLabel(f"#{rank}  score {item['score']:g}")
             caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
             vbox.addWidget(btn, alignment=Qt.AlignmentFlag.AlignCenter)
