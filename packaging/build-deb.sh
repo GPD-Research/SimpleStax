@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 version="$(python3 -c 'import sys; sys.path.insert(0, "src"); import simplestax; print(simplestax.__version__)')"
-pkg="simplestax_${version}_amd64"
+deb_version="${version/-rc./~rc}"
+pkg="simplestax_${deb_version}_amd64"
 stage="build/deb/${pkg}"
 
 rm -rf build/pyinstaller dist/simplestax "${stage}"
@@ -28,7 +29,7 @@ install -m 644 LICENSE "${stage}/usr/share/doc/simplestax/copyright"
 size="$(du -sk "${stage}" | cut -f1)"
 cat > "${stage}/DEBIAN/control" <<CONTROL
 Package: simplestax
-Version: ${version}
+Version: ${deb_version}
 Architecture: amd64
 Maintainer: GPD Research <gregorydearth@gmail.com>
 Installed-Size: ${size}

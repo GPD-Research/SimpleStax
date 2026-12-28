@@ -20,9 +20,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "src" / "simplestax" / "__init__.py"
 README = ROOT / "README.md"
-LEVELS = ("patch", "minor", "major")
+LEVELS = ("patch", "minor", "major", "rc")
 UNRELEASED = "## Unreleased"
-_VERSION = re.compile(r'__version__ = "(\d+)\.(\d+)\.(\d+)"')
+_VERSION = re.compile(r'__version__ = "(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?"')
 
 
 def bumped(version: tuple[int, int, int], level: str) -> tuple[int, int, int]:
@@ -37,10 +37,30 @@ def bumped(version: tuple[int, int, int], level: str) -> tuple[int, int, int]:
 
 
 def read_version(text: str) -> tuple[int, int, int]:
+    major, minor, patch, _ = read_version_full(text)
+    return major, minor, patch
+
+
+def read_version_full(text: str) -> tuple[int, int, int, int | None]:
     match = _VERSION.search(text)
     if not match:
         raise ValueError("no __version__ found")
-    return tuple(int(part) for part in match.groups())  # type: ignore[return-value]
+    major, minor, patch, rc = match.groups()
+    return int(major), int(minor), int(patch), int(rc) if rc is not None else None
+
+
+def bump_version_str(text: str, level: str) -> str:
+    major, minor, patch, rc = read_version_full(text)
+    if rc is not None:
+        if level == "major":
+            return f"{major}.{minor}.{patch}"
+        if level in ("rc", "patch", "minor"):
+            return f"{major}.{minor}.{patch}-rc.{rc + 1}"
+        raise ValueError(f"unknown level {level!r}")
+    if level == "rc":
+        return f"{major + 1}.0.0-rc.1"
+    new = bumped((major, minor, patch), level)
+    return ".".join(str(part) for part in new)
 
 
 def plain_text(title: str) -> str:
@@ -75,7 +95,7 @@ def main() -> int:
     args = parser.parse_args()
 
     source = VERSION_FILE.read_text()
-    new = ".".join(str(part) for part in bumped(read_version(source), args.level))
+    new = bump_version_str(source, args.level)
     VERSION_FILE.write_text(_VERSION.sub(f'__version__ = "{new}"', source))
     title = plain_text(args.title)
     fallback = f"{title} (#{args.pr})" if args.pr else title
