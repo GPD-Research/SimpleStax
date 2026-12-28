@@ -18,7 +18,7 @@ on:
       level:
         description: Version bump
         type: choice
-        options: [patch, minor, major]
+        options: [patch, minor, major, rc]
       tag:
         description: Existing tag to republish instead (no bump), e.g. v0.1.0
         required: false
@@ -37,7 +37,8 @@ jobs:
       (github.event.pull_request.merged &&
        (contains(github.event.pull_request.labels.*.name, 'semver:patch') ||
         contains(github.event.pull_request.labels.*.name, 'semver:minor') ||
-        contains(github.event.pull_request.labels.*.name, 'semver:major')))
+        contains(github.event.pull_request.labels.*.name, 'semver:major') ||
+        contains(github.event.pull_request.labels.*.name, 'semver:rc')))
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -53,7 +54,7 @@ jobs:
           INPUT: ${{ inputs.level }}
         run: |
           level="$INPUT"
-          for l in major minor patch; do
+          for l in major minor patch rc; do
             if [ -z "$level" ] && printf '%s\n' $LABELS | grep -qx "semver:$l"; then level=$l; fi
           done
           echo "level=$level" >> "$GITHUB_OUTPUT"
