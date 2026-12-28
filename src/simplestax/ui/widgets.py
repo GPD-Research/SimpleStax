@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSlider,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -184,3 +186,32 @@ def mark_next_step(widget: QWidget, on: bool) -> None:
     """Outline the control the user has to act on before the pipeline can continue."""
     widget.setProperty("nextStep", on)
     widget.setStyleSheet(NEXT_STEP_STYLE if on else "")
+
+
+class KeepPercentControl(QWidget):
+    """Synchronized 1–100% slider and spinbox for choosing how many sharpest frames to keep."""
+
+    def __init__(self, default: int = 100, parent=None) -> None:
+        super().__init__(parent)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setRange(1, 100)
+        self.slider.setValue(default)
+        self.slider.setMinimumWidth(120)
+        self.spin = QSpinBox(minimum=1, maximum=100, value=default, suffix="%")
+        self.slider.valueChanged.connect(self.spin.setValue)
+        self.spin.valueChanged.connect(self.slider.setValue)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.slider, 1)
+        layout.addWidget(self.spin)
+
+    def value(self) -> int:
+        return self.spin.value()
+
+    def setValue(self, value: int) -> None:  # noqa: N802 - Qt naming convention
+        self.spin.setValue(value)
+
+    def setToolTip(self, tip: str) -> None:  # noqa: N802 - Qt override
+        super().setToolTip(tip)
+        self.slider.setToolTip(tip)
+        self.spin.setToolTip(tip)

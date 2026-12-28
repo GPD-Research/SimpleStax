@@ -171,3 +171,41 @@ def test_writers(tmp_path):
     assert "NAXIS1  =                    6" in head and "OBJECT  = 'M42     '" in head
     write_png(tmp_path / "a.png", rgb)
     assert (tmp_path / "a.png").stat().st_size > 30
+
+
+def test_deepsky_stack_percent_keeps_sharpest_subset(field, tmp_path):
+    from scipy import ndimage
+
+    rng, stars = field
+    frames = {f"L{i}.ARW": sky(rng, stars, i * 2.0, i * 1.0) for i in range(4)}
+    # Blur two frames so they rank lower in star sharpness.
+    for name in ("L0.ARW", "L3.ARW"):
+        frames[name].data = ndimage.gaussian_filter(frames[name].data, sigma=1.5)
+    group = FrameGroup("n", [f"L{i}.ARW" for i in range(4)])
+    result = deepsky.run(
+        StackJob([group], str(tmp_path), stack_percent=50),
+        lambda m: None,
+        lambda p: frames[p.name],
+    )
+    assert result["stacked"] == 2
+    assert result["stack_percent"] == 50
+    assert {name for name, _ in result["skipped"]} == {"L0.ARW", "L3.ARW"}
+
+
+def test_keep_percent_control_and_stack_page_defaults(qapp):
+    from simplestax.subjects import SUBJECTS
+    from simplestax.ui.stack_pages import StackPage
+
+    by_key = {s.key: s for s in SUBJECTS}
+    page = StackPage()
+    page.set_subject(by_key["nebula"])
+    assert page.keep_percent.value() == 100
+    page.keep_percent.slider.setValue(75)
+    assert page.keep_percent.value() == 75
+    page.keep_percent.spin.setValue(40)
+    assert page.keep_percent.slider.value() == 40
+    page.set_subject(by_key["lunar"])
+    assert page.keep_percent.value() == 10
+    page.keep_percent.setValue(100)
+    assert page.keep_percent.value() == 100
+    page.close()
