@@ -13,8 +13,8 @@ jobs:
       - env:
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
         run: |
-          found=$(printf '%s\n' $LABELS | grep -cE '^semver:(patch|minor|major|none)$' || true)
+          found=$(printf '%s\n' $LABELS | grep -cE '^semver:(patch|minor|major|rc|none)$' || true)
           if [ "$found" -ne 1 ]; then
-            echo "::error::Add exactly one label: semver:patch, semver:minor, semver:major or semver:none (found $found)."
+            echo "::error::Add exactly one label: semver:patch, semver:minor, semver:major, semver:rc or semver:none (found $found)."
             exit 1
           fi

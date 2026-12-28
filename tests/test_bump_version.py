@@ -40,6 +40,13 @@ def test_read_version():
     assert bump.read_version('"""x"""\n\n__version__ = "0.10.2"\n') == (0, 10, 2)
 
 
+def test_rc_version_progression():
+    assert bump.bump_version_str('__version__ = "0.15.0"\n', "rc") == "1.0.0-rc.1"
+    assert bump.bump_version_str('__version__ = "1.0.0-rc.1"\n', "rc") == "1.0.0-rc.2"
+    assert bump.bump_version_str('__version__ = "1.0.0-rc.1"\n', "patch") == "1.0.0-rc.2"
+    assert bump.bump_version_str('__version__ = "1.0.0-rc.2"\n', "major") == "1.0.0"
+
+
 def test_close_unreleased_keeps_written_notes():
     out = bump.close_unreleased(README, "0.2.0", dt.date(2026, 11, 3), "Title (#4)")
     assert (
