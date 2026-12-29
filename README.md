@@ -95,6 +95,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 1.0.0-rc.5 (December 2026)
+
 - Workflow handoffs: **Plan → Import** now transfers Target to Subject (remaining editable) and
   carries lens focal length / aperture even for lunar and planetary plans; **Import → Calibrate**
   now defaults Calibrate's subject selector to the imported subject, shows the active camera/lens
