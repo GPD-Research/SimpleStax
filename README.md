@@ -8,6 +8,26 @@ TIFF/FITS to finish in a full editor; SimpleStax does not try to be one.
 The guided steps (Plan, Shoot) can be skipped at any time and switched off per subject; the
 subject's own processing pipeline still applies when they are.
 
+## Linear pre-processing & external-editor checklist
+
+Every stack exports both ready-to-view finished files (`finished.tif`, `finished.png`) and raw
+linear master files (`stack.tif`, `stack.fits`) for full editors such as Darktable, GIMP, Siril,
+or PixInsight. Because raw linear astro stacks require a specific sequence of operations before
+general photo editors behave well, Finish offers two optional helpers:
+
+- **Edit linear files…**: opens a 5-step astro pre-processing dialog in order —
+  (1) **Stack-edge crop**, (2) **Background neutralization**, (3) **Star colour calibration**,
+  (4) **Green-cast removal (SCNR)**, and (5) **Gentle Asinh pre-stretch** (`0` keeps pure linear
+  data) — with a live zoomable preview and non-blocking stay-open **`i`** guide cards (`×` to
+  close). Saving writes `prepped.tif` (16-bit) and `prepped.fits` (32-bit float) with one-click
+  external-editor launch links.
+- **Launch checklist**: spawns an independent, floating **Post-Processing Checklist** window
+  (`simplestax --checklist`) that stays open even after you close SimpleStax, includes an
+  **Always on top** toggle, and lists subject-specific steps in order (Deep Sky, Lunar/Planetary,
+  or Moon HDR) with stay-open **`i`** guides. Launching from Finish includes the 5 linear prep
+  steps at the top; launching after **Edit linear files…** omits them so only the remaining
+  external-editor steps appear.
+
 ## Engines
 
 Stacking is not reimplemented where a proven engine exists. Each engine runs as its own process,
