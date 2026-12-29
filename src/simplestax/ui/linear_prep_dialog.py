@@ -254,10 +254,22 @@ class LinearPrepDialog(QDialog):
         idle = self._process is None
         self.save_button.setEnabled(idle)
         self.reset_button.setEnabled(idle)
+        self.close_button.setEnabled(idle)
         for slider in self.sliders.values():
             slider.setEnabled(idle)
         mark_next_step(self.save_button, idle and self.result is None)
         mark_next_step(self.checklist_button, self.result is not None)
+
+    def reject(self) -> None:
+        if self._process is not None:
+            return
+        super().reject()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self._process is not None:
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def save_prepped(self) -> None:
         if self._process is not None:

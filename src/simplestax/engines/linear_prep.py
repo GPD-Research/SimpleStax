@@ -7,6 +7,7 @@ Writes `prepped.tif` (16-bit) and `prepped.fits` (32-bit float) beside the linea
 from __future__ import annotations
 
 import json
+import os
 import sys
 import traceback
 from collections.abc import Callable
@@ -35,11 +36,21 @@ def run(job: dict, emit: Emit) -> dict:
     prepped = apply_linear_prep(rgb, settings, measurements, progress=progress)
     del rgb
     tiff_path, fits_path = out / "prepped.tif", out / "prepped.fits"
-    emit({"progress": 0.78, "message": "writing prepped.tif (16-bit)"})
-    write_tiff16(tiff_path, prepped, 1.0)
-    emit({"progress": 0.90, "message": "writing prepped.fits (32-bit)"})
-    write_fits(fits_path, prepped)
-    (out / "prepped.json").write_text(json.dumps({"settings": settings.to_dict()}, indent=2))
+    tiff_tmp, fits_tmp = out / ".prepped.tif.tmp", out / ".prepped.fits.tmp"
+    json_tmp = out / ".prepped.json.tmp"
+    try:
+        emit({"progress": 0.78, "message": "writing prepped.tif (16-bit)"})
+        write_tiff16(tiff_tmp, prepped, 1.0)
+        emit({"progress": 0.90, "message": "writing prepped.fits (32-bit)"})
+        write_fits(fits_tmp, prepped)
+        json_tmp.write_text(json.dumps({"settings": settings.to_dict()}, indent=2))
+        os.replace(tiff_tmp, tiff_path)
+        os.replace(fits_tmp, fits_path)
+        os.replace(json_tmp, out / "prepped.json")
+    except BaseException:
+        for tmp in (tiff_tmp, fits_tmp, json_tmp):
+            tmp.unlink(missing_ok=True)
+        raise
     emit({"progress": 1.0, "message": "done"})
     return {"tiff": str(tiff_path), "fits": str(fits_path)}
 
