@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QEventLoop, QThread, Signal
+from PySide6.QtCore import QEventLoop, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -10,12 +10,14 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -23,7 +25,12 @@ from PySide6.QtWidgets import (
 
 from simplestax.frames import FrameInfo, FrameKind, parse_number, read_info
 from simplestax.library import ImportItem, ImportResult, Library, Profile
-from simplestax.planning import SHUTTER_STEPS_S, calibration_recommendation_note, shutter_label
+from simplestax.planning import (
+    SHUTTER_STEPS_S,
+    CalibrationPlan,
+    calibration_recommendation_note,
+    shutter_label,
+)
 from simplestax.settings import Preferences
 from simplestax.stages import Stage
 from simplestax.subjects import SUBJECTS, Engine, Subject
@@ -44,6 +51,86 @@ KIND_TIPS = {
 
 def parse_exposure(text: str) -> float | None:
     return parse_number(text.replace("″", "").replace('"', "").removesuffix("s").strip())
+
+
+COUNT_GREEN = "#4ade80"
+COUNT_YELLOW = "#facc15"
+COUNT_RED = "#f87171"
+COUNT_MUTED = "#64748b"
+
+
+def import_count_color(actual: int, recommended: int) -> str:
+    """Traffic-light color for imported frame count vs. Shoot recommendation."""
+    if recommended <= 0:
+        return COUNT_GREEN if actual > 0 else COUNT_MUTED
+    ratio = actual / recommended
+    if ratio >= 0.90:
+        return COUNT_GREEN
+    if ratio >= 0.75:
+        return COUNT_YELLOW
+    return COUNT_RED
+
+
+class FrameCountCard(QFrame):
+    """Large scaling numerator over small inset /recommended denominator for one frame kind."""
+
+    def __init__(self, title: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("importCountCard")
+        self.setMinimumHeight(96)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setStyleSheet(
+            "QFrame#importCountCard {"
+            "  background-color: #141a24;"
+            "  border: 1px solid #283244;"
+            "  border-radius: 10px;"
+            "}"
+        )
+        self._color = COUNT_MUTED
+        self.title_label = QLabel(title.upper())
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.title_label.setStyleSheet(
+            "color: #8b9bb4; font-size: 11px; font-weight: 600; letter-spacing: 0.8px;"
+        )
+        self.count_label = QLabel("0")
+        self.count_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+        self.rec_label = QLabel("/ 0")
+        self.rec_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+        self.rec_label.setStyleSheet("color: #8b9bb4; font-size: 13px; font-weight: 600;")
+
+        numbers = QHBoxLayout()
+        numbers.setContentsMargins(0, 0, 0, 0)
+        numbers.setSpacing(4)
+        numbers.addStretch(1)
+        numbers.addWidget(self.count_label, 0, Qt.AlignmentFlag.AlignBottom)
+        numbers.addWidget(self.rec_label, 0, Qt.AlignmentFlag.AlignBottom)
+        numbers.addStretch(1)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(4)
+        layout.addWidget(self.title_label)
+        layout.addLayout(numbers, 1)
+        self._apply_font_scale()
+
+    def set_counts(self, actual: int, recommended: int) -> None:
+        self._color = import_count_color(actual, recommended)
+        self.count_label.setText(str(actual))
+        self.rec_label.setText(f"/ {recommended}" if recommended > 0 else "/ —")
+        self._apply_font_scale()
+
+    def current_color(self) -> str:
+        return self._color
+
+    def _apply_font_scale(self) -> None:
+        px = max(26, min(58, int(min(self.width() * 0.28, max(self.height() - 32, 48) * 0.62))))
+        self.count_label.setStyleSheet(
+            f"color: {self._color}; font-size: {px}px; font-weight: 700; line-height: 1.0;"
+        )
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self._apply_font_scale()
 
 
 class ImportWorker(QThread):
@@ -72,6 +159,7 @@ class ImportPage(QWidget):
         self.preferences = preferences
         self.library = Library(preferences.library_root)
         self._subject: Subject | None = None
+        self._plan: CalibrationPlan | None = None
         self._advanced = False
         self._worker: ImportWorker | None = None
         self._planning = False
@@ -87,6 +175,7 @@ class ImportPage(QWidget):
         root_row.addWidget(choose)
 
         self.focal = QDoubleSpinBox(minimum=1, maximum=5000, value=55, suffix=" mm")
+        self.focal.setDecimals(1)
         self.focal.setToolTip("Focal length the lights and flats were shot at.")
         self.f_number = QDoubleSpinBox(minimum=0.7, maximum=64, value=1.8, singleStep=0.1)
         self.f_number.setToolTip("Aperture the lights and flats were shot at.")
@@ -138,6 +227,20 @@ class ImportPage(QWidget):
         self.continue_button.hide()
         self.meter = ProgressMeter()
 
+        self.count_cards: dict[FrameKind, FrameCountCard] = {}
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(12)
+        for kind, label in (
+            (FrameKind.LIGHT, "Lights"),
+            (FrameKind.DARK, "Darks"),
+            (FrameKind.FLAT, "Flats"),
+            (FrameKind.BIAS, "Bias"),
+        ):
+            card = FrameCountCard(label)
+            card.setToolTip(f"Imported {label.lower()} vs. Shoot stage recommendation.")
+            self.count_cards[kind] = card
+            cards_row.addWidget(card, 1)
+
         heading = QLabel(f"<h2>{Stage.IMPORT.title}</h2><p>{Stage.IMPORT.blurb}</p>")
         heading.setWordWrap(True)
         layout = QVBoxLayout(self)
@@ -149,7 +252,7 @@ class ImportPage(QWidget):
         layout.addWidget(self.status)
         layout.addWidget(self.recommendation)
         layout.addWidget(self.report)
-        layout.addStretch()
+        layout.addLayout(cards_row, 1)
 
         for box in (self.focal, self.f_number, self.iso):
             box.valueChanged.connect(self.refresh)
@@ -175,6 +278,10 @@ class ImportPage(QWidget):
         elif current in auto_names:
             self.subject_name.setCurrentText(self._plan_target)
         self.refresh()
+
+    def set_plan(self, plan: CalibrationPlan | None) -> None:
+        self._plan = plan
+        self._update_count_cards()
 
     def set_advanced(self, advanced: bool) -> None:
         self._advanced = advanced
@@ -263,16 +370,32 @@ class ImportPage(QWidget):
             self.recommendation.show()
         else:
             self.recommendation.hide()
+        self._update_count_cards()
 
-    def _current_light_count(self) -> int:
+    def _current_counts(self) -> dict[FrameKind, int]:
         profile = self.profile()
         name = self.subject_name.currentText().strip()
         if profile is None or not name:
-            return 0
+            return {kind: 0 for kind in FrameKind}
         night = self.library.latest_night(name, profile)
         if night is None:
-            return 0
-        return self.library.counts(night, name, profile)[FrameKind.LIGHT]
+            return {kind: 0 for kind in FrameKind}
+        return self.library.counts(night, name, profile)
+
+    def _update_count_cards(self) -> None:
+        counts = self._current_counts()
+        plan = self._plan
+        recommended = {
+            FrameKind.LIGHT: plan.lights if plan is not None else 0,
+            FrameKind.DARK: plan.darks if plan is not None else 0,
+            FrameKind.FLAT: plan.flats if plan is not None else 0,
+            FrameKind.BIAS: plan.bias if plan is not None else 0,
+        }
+        for kind, card in self.count_cards.items():
+            card.set_counts(counts[kind], recommended[kind])
+
+    def _current_light_count(self) -> int:
+        return self._current_counts()[FrameKind.LIGHT]
 
     def _status_text(self, target: QWidget | None) -> str:
         profile = self.profile()
@@ -361,6 +484,24 @@ class ImportPage(QWidget):
             return
         finally:
             self._planning = False
+        if kind is FrameKind.DARK and items:
+            subject_text = self.subject_name.currentText().strip()
+            lights_night = library.latest_night(subject_text, profile) if subject_text else None
+            if lights_night and any(item.night != lights_night for item in items):
+                choice = self.confirm_dark_night(items, lights_night)
+                if choice == "cancel":
+                    self.meter.finish()
+                    return
+                if choice == "override":
+                    cached = {item.source: item.info for item in items}
+                    items = library.plan_import(
+                        path_list,
+                        kind,
+                        profile,
+                        subject_text,
+                        reader=lambda p: cached.get(p) or read_info(p),
+                        night_override=lights_night,
+                    )
         flagged = [item for item in items if item.problems]
         if flagged:
             choice = self.confirm(items, flagged)
@@ -371,6 +512,7 @@ class ImportPage(QWidget):
                 items = [item for item in items if not item.problems]
         if not items:
             self.meter.finish()
+            self.report.setText("No frames were imported (all selected frames were skipped).")
             return
         for button in self.buttons.values():
             button.setEnabled(False)
@@ -401,6 +543,35 @@ class ImportPage(QWidget):
         box.exec()
         clicked = box.clickedButton()
         return "all" if clicked is everything else "matching" if clicked is matching else "cancel"
+
+    def confirm_dark_night(self, items: list[ImportItem], lights_night: str) -> str:
+        """'override', 'keep', or 'cancel' when darks are dated differently from the lights."""
+        dark_nights = ", ".join(sorted({item.night for item in items}))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Dark frames from a different night")
+        box.setText(
+            f"Your active lights are from {lights_night}, but these darks are dated "
+            f"{dark_nights}.\n\n"
+            "Darks are temperature-dependent and work best when shot on the same night. "
+            "If you are confident the ambient/sensor temperature and camera settings match "
+            f"(for example, from a dark library), you can override and attach them to the "
+            f"{lights_night} session."
+        )
+        override = box.addButton(
+            f"Use for {lights_night} session", QMessageBox.ButtonRole.AcceptRole
+        )
+        keep = box.addButton("Keep their own date", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        override.setToolTip(
+            "File these darks under the active lights' night so Calibrate uses them."
+        )
+        keep.setToolTip(
+            "File these darks under their EXIF date (they will not match the active lights)."
+        )
+        box.exec()
+        clicked = box.clickedButton()
+        return "override" if clicked is override else "keep" if clicked is keep else "cancel"
 
     def wait_for_import(self) -> None:
         if self._worker:

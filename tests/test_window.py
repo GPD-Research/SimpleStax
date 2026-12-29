@@ -91,7 +91,10 @@ def test_plan_feeds_the_shoot_checklist(qapp, preferences):
     window.subject_box.setCurrentIndex(window.subject_box.findData("nebula"))
     window.plan_page.lights.setValue(120)
     text = window.shoot_page.checklist_text()
-    assert "120 light frames" in text and "darks" in text
+    assert "1. Flat Frames" in text
+    assert "2. Light Frames" in text and "120" in text
+    assert "3. Dark Frames" in text
+    assert "4. Bias Frames" in text
     assert window.shoot_page.step_order == ["flats", "lights", "darks", "bias"]
     assert "0 of 4 steps done" in window.shoot_page.summary.text()
 

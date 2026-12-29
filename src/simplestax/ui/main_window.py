@@ -98,6 +98,8 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
 
         self.plan_page.plan_changed.connect(self.shoot_page.set_plan)
+        self.plan_page.plan_changed.connect(self.import_page.set_plan)
+        self.plan_page.plan_changed.connect(self.stack_page.set_plan)
         self.plan_page.plan_changed.connect(self._plan_to_import)
         self.plan_page.target_changed.connect(self.import_page.apply_target)
         self.plan_page.target_changed.connect(self.shoot_page.set_target)

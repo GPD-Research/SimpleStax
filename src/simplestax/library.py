@@ -193,6 +193,7 @@ class Library:
         profile: Profile,
         subject: str = "",
         reader: Callable[[Path], FrameInfo] = read_info,
+        night_override: str | None = None,
     ) -> list[ImportItem]:
         if kind is FrameKind.LIGHT and not slug(subject):
             raise ValueError("Light frames need a subject name.")
@@ -202,7 +203,7 @@ class Library:
             source = Path(source)
             info = reader(source)
             taken = info.taken or datetime.fromtimestamp(source.stat().st_mtime)
-            night = night_of(taken).isoformat()
+            night = night_override or night_of(taken).isoformat()
             name = source.name
             if kind is FrameKind.LIGHT:
                 name = f"{source.stem}_{slug(subject)}_{night}{source.suffix}"

@@ -420,7 +420,9 @@ def mark_next_step(widget: QWidget, on: bool) -> None:
 
 
 class KeepPercentControl(QWidget):
-    """Synchronized 1–100% slider and spinbox for choosing how many sharpest frames to keep."""
+    """Synchronized 1–100% slider (with 25/50/75% scale) and spinbox for sharpest frames."""
+
+    valueChanged = Signal(int)
 
     def __init__(self, default: int = 100, parent=None) -> None:
         super().__init__(parent)
@@ -431,10 +433,31 @@ class KeepPercentControl(QWidget):
         self.spin = QSpinBox(minimum=1, maximum=100, value=default, suffix="%")
         self.slider.valueChanged.connect(self.spin.setValue)
         self.spin.valueChanged.connect(self.slider.setValue)
+        self.spin.valueChanged.connect(self.valueChanged.emit)
+
+        scale_row = QHBoxLayout()
+        scale_row.setContentsMargins(0, 0, 0, 0)
+        scale_row.setSpacing(0)
+        self.scale_labels: list[QLabel] = []
+        scale_row.addStretch(1)
+        for mark in ("25%", "50%", "75%"):
+            label = QLabel(mark)
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setStyleSheet("color: #64748b; font-size: 10px;")
+            self.scale_labels.append(label)
+            scale_row.addWidget(label)
+            scale_row.addStretch(1)
+
+        slider_col = QVBoxLayout()
+        slider_col.setContentsMargins(0, 0, 0, 0)
+        slider_col.setSpacing(2)
+        slider_col.addWidget(self.slider)
+        slider_col.addLayout(scale_row)
+
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.slider, 1)
-        layout.addWidget(self.spin)
+        layout.addLayout(slider_col, 1)
+        layout.addWidget(self.spin, 0, Qt.AlignmentFlag.AlignTop)
 
     def value(self) -> int:
         return self.spin.value()

@@ -95,6 +95,20 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Workflow polish & continuous quality feedback:
+  - **Plan & Import**: focal length fields now display tenths (`500.0 mm`) instead of hundredths.
+  - **Shoot**: numbered steps (`1. Flat Frames`, `2. Light Frames`, `3. Dark Frames`, `4. Bias Frames`),
+    reordered columns (`Done | Step | When | Frames | How to shoot`), and larger standalone frame counts.
+  - **Import**: added a 4-box color-coded frame counter (Lights, Darks, Flats, Bias) with large
+    scaling numerators over `/ recommended` from Shoot (green ≥90%, yellow 75–<90%, red <75%), plus
+    a temperature-match warning with an explicit override when importing darks dated on a different
+    night than the active lights.
+  - **Stack**: added `25%`, `50%`, `75%` scale markers under the **Keep sharpest** slider and a
+    live top-right indicator comparing kept frames against Shoot's recommended count (green ≥100%,
+    yellow 90–<100%, red <90%).
+  - **Finish**: added a compact bottom-right summary showing the actual frame counts used to build
+    the finished stack.
+
 ## Version 1.0.0-rc.6 (December 2026)
 
 - Shoot checklist: redesigned the **Shoot** stage as a spaced, checkable table ordered

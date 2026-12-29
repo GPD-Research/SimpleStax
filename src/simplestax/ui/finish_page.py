@@ -212,6 +212,28 @@ class FinishPage(QWidget):
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.status.linkActivated.connect(self._link_clicked)
 
+        self.frame_summary = QLabel()
+        self.frame_summary.setWordWrap(True)
+        self.frame_summary.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        self.frame_summary.setToolTip(
+            "Actual frame counts used to create this stack (selectable to copy)."
+        )
+        self.frame_summary.setObjectName("finishFrameSummary")
+        self.frame_summary.setStyleSheet(
+            "QLabel#finishFrameSummary {"
+            "  background-color: #141a24;"
+            "  border: 1px solid #283244;"
+            "  border-radius: 8px;"
+            "  padding: 8px 12px;"
+            "  color: #9aa7bd;"
+            "  font-size: 12px;"
+            "}"
+        )
+        self.frame_summary.hide()
+
         self._render_timer = QTimer(self)
         self._render_timer.setSingleShot(True)
         self._render_timer.setInterval(80)
@@ -234,6 +256,7 @@ class FinishPage(QWidget):
         controls.addWidget(self.meter)
         controls.addWidget(self.status)
         controls.addStretch()
+        controls.addWidget(self.frame_summary)
         body = QHBoxLayout()
         body.addWidget(self.preview, 3)
         body.addLayout(controls, 2)
@@ -259,6 +282,7 @@ class FinishPage(QWidget):
             self.auto = auto_settings(rgb, self.measurements, subject_key)
         except (OSError, ValueError) as error:
             self.stack = self._small = self.measurements = self.auto = None
+            self.frame_summary.hide()
             self.status.setText(f"Couldn't open the stack: {error}")
             self.meter.finish()
             self._update_buttons()
@@ -266,7 +290,44 @@ class FinishPage(QWidget):
         self.meter.finish()
         self.preview.clear()
         self.summary.setText(f"Finishing <b>{Path(result['fits']).parent}</b>.")
+        self._update_frame_summary(result)
         self.reset()
+
+    def _update_frame_summary(self, result: dict) -> None:
+        counts = result.get("frame_counts")
+        if isinstance(counts, dict):
+            used = int(counts.get("lights_used", 0))
+            total = int(counts.get("lights_total", used))
+            darks = int(counts.get("darks", 0))
+            flats = int(counts.get("flats", 0))
+            bias = int(counts.get("bias", 0))
+            lights_str = (
+                f"{used} of {total} lights" if total and used != total else f"{used} lights"
+            )
+            pct = counts.get("stack_percent")
+            if pct is not None:
+                lights_str += f" ({pct}% kept)"
+            parts = [lights_str, f"{darks} darks", f"{flats} flats", f"{bias} bias"]
+            self.frame_summary.setText(", ".join(parts) + ".")
+            self.frame_summary.show()
+            return
+        if "stacked" in result:
+            if result.get("engine") == "planetary":
+                pct = result.get("stack_percent")
+                pct_str = f" (sharpest {pct}% kept)" if pct is not None else ""
+                self.frame_summary.setText(f"{result['stacked']} video(s){pct_str}.")
+            else:
+                skipped = len(result.get("skipped", []))
+                total = int(result["stacked"]) + skipped
+                lights_str = (
+                    f"{result['stacked']} of {total} lights"
+                    if skipped
+                    else f"{result['stacked']} lights"
+                )
+                self.frame_summary.setText(f"{lights_str}.")
+            self.frame_summary.show()
+            return
+        self.frame_summary.hide()
 
     def settings(self) -> FinishSettings:
         values = {}
