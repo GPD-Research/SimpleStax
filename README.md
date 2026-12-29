@@ -95,6 +95,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 1.0.0-rc.7 (December 2026)
+
 - Workflow polish & continuous quality feedback:
   - **Plan & Import**: focal length fields now display tenths (`500.0 mm`) instead of hundredths.
   - **Shoot**: numbered steps (`1. Flat Frames`, `2. Light Frames`, `3. Dark Frames`, `4. Bias Frames`),
