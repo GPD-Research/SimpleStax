@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, fields
 
 import numpy as np
 
-from simplestax.finish import LUMA, Measurements, white_level
+from simplestax.finish import LUMA, Measurements, measure, sample
 
 
 @dataclass(frozen=True)
@@ -327,15 +327,13 @@ def apply_linear_prep(
         dx = min(int(round(w * crop_frac)), max(0, (w - 16) // 2))
         if dy > 0 or dx > 0:
             out = np.ascontiguousarray(out[:, dy : h - dy, dx : w - dx], np.float32)
+            m = measure(out)
 
     step(0.25, "neutralising sky background")
     median = np.array(m.median, np.float32)
-    mad = np.array(m.mad, np.float32)
-    # Keep ~3 sigmas of headroom below the sky median so noise is never clipped to hard zero.
-    floor = np.maximum(0.0, median - 3.0 * mad)
-    target_floor = float(np.min(floor))
+    target_median = float(np.min(median))
     neutral_strength = max(0.0, min(float(s.background_neutralize), 1.0))
-    shift = (floor - target_floor) * neutral_strength
+    shift = (median - target_median) * neutral_strength
     out = np.maximum(out - shift[:, None, None], 0.0)
 
     step(0.45, "calibrating star colour")
@@ -345,8 +343,9 @@ def apply_linear_prep(
     out = out * gains[:, None, None]
 
     step(0.65, "normalising linear range")
-    ref_white = white_level(m, 99.99)
-    scale = ref_white if ref_white > 0 else float(np.max(out))
+    scale = float(np.percentile(sample(out)[0], 99.99))
+    if scale <= 0:
+        scale = float(np.max(out))
     if scale > 0:
         out = out / np.float32(scale)
     out = np.clip(out, 0.0, 1.0)
@@ -361,11 +360,13 @@ def apply_linear_prep(
     step(0.92, "applying gentle asinh pre-stretch")
     k = max(0.0, float(s.asinh_stretch))
     if k > 0:
-        luma = LUMA @ out.reshape(3, -1)
-        luma = luma.reshape(out.shape[1:])
+        luma = (LUMA @ out.reshape(3, -1)).reshape(out.shape[1:])
         denom = np.float32(np.arcsinh(k))
         stretched = np.arcsinh(np.float32(k) * luma) / denom
         ratio = np.where(luma > 1e-7, stretched / np.maximum(luma, 1e-7), 0.0).astype(np.float32)
+        peak = np.max(out, axis=0)
+        max_ratio = np.where(peak > 1e-7, 1.0 / np.maximum(peak, 1e-7), 0.0).astype(np.float32)
+        ratio = np.minimum(ratio, max_ratio)
         out = np.clip(out * ratio[None, :, :], 0.0, 1.0)
 
     step(1.0, "done")

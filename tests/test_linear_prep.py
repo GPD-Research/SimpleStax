@@ -70,6 +70,80 @@ def test_apply_linear_prep_crops_neutralizes_scnr_and_stretches():
     assert float(np.median(stretched)) > float(np.median(cropped))
 
 
+def test_linear_prep_lunar_closeup_neutralization_asinh_hue_and_crop_remeasure():
+    # 1. Bright lunar close-up (high median, small contrast above median) must not blow to white.
+    rng = np.random.default_rng(11)
+    lunar = np.clip(0.65 + rng.normal(0, 0.04, (3, 64, 64)), 0.0, 1.0).astype(np.float32)
+    m_lunar = measure(lunar)
+    prepped_lunar = apply_linear_prep(
+        lunar,
+        LinearPrepSettings(
+            border_crop=0.0,
+            background_neutralize=0.5,
+            colour_balance=0.0,
+            scnr=0.0,
+            asinh_stretch=0.0,
+        ),
+        m_lunar,
+    )
+    assert float(np.median(prepped_lunar)) < 0.9
+
+    # 2. Unequal noise across channels still aligns sky medians at full neutralization.
+    noisy = np.zeros((3, 64, 64), np.float32)
+    noisy[0] = np.clip(0.20 + rng.normal(0, 0.03, (64, 64)), 0.0, 1.0)
+    noisy[1] = np.clip(0.30 + rng.normal(0, 0.005, (64, 64)), 0.0, 1.0)
+    noisy[2] = np.clip(0.25 + rng.normal(0, 0.01, (64, 64)), 0.0, 1.0)
+    prepped_noisy = apply_linear_prep(
+        noisy,
+        LinearPrepSettings(
+            border_crop=0.0,
+            background_neutralize=1.0,
+            colour_balance=0.0,
+            scnr=0.0,
+            asinh_stretch=0.0,
+        ),
+        measure(noisy),
+    )
+    medians = [float(np.median(prepped_noisy[c])) for c in range(3)]
+    assert max(medians) - min(medians) < 0.02
+
+    # 3. Asinh stretch preserves hue ratio of bright coloured stars without single-channel clip.
+    star_img = np.full((3, 64, 64), 0.05, np.float32)
+    star_img[:, 30:34, 30:34] = np.array([0.8, 0.2, 0.1], np.float32)[:, None, None]
+    star_img[:, 10:12, 10:12] = 1.0
+    stretched = apply_linear_prep(
+        star_img,
+        LinearPrepSettings(
+            border_crop=0.0,
+            background_neutralize=0.0,
+            colour_balance=0.0,
+            scnr=0.0,
+            asinh_stretch=20.0,
+        ),
+        measure(star_img),
+    )
+    pixel = stretched[:, 32, 32]
+    assert np.isclose(pixel[0] / pixel[1], 4.0, rtol=1e-3)
+    assert np.isclose(pixel[0] / pixel[2], 8.0, rtol=1e-3)
+
+    # 4. Cropping away a bright border artifact re-measures calibration on the retained area.
+    edge_img = np.full((3, 80, 80), 0.05, np.float32)
+    edge_img[:, 38:42, 38:42] = 0.2
+    edge_img[:, :4, :] = 10.0  # bright border artifact removed by 10% crop
+    cropped = apply_linear_prep(
+        edge_img,
+        LinearPrepSettings(
+            border_crop=10.0,
+            background_neutralize=0.0,
+            colour_balance=0.0,
+            scnr=0.0,
+            asinh_stretch=0.0,
+        ),
+        measure(edge_img),
+    )
+    assert float(cropped.max()) > 0.9
+
+
 def test_linear_prep_engine_writes_prepped_tiff_and_fits(tmp_path):
     rgb = _synthetic_stack(64, 64)
     fits_path = tmp_path / "stack.fits"
