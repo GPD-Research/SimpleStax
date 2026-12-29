@@ -105,7 +105,16 @@ def test_plan_feeds_the_shoot_checklist(qapp, preferences):
     window.shoot_page.reset_button.click()
     assert not window.shoot_page.checkboxes["flats"].isChecked()
     assert "0 of 4 steps done" in window.shoot_page.summary.text()
+
     assert "NPF" in window.plan_page.result.text()
+
+    # Switching subject or target clears old checkmarks for the new shoot
+    window.shoot_page.checkboxes["lights"].setChecked(True)
+    window.plan_page.target.setText("M42")
+    assert not window.shoot_page.checkboxes["lights"].isChecked()
+    window.shoot_page.checkboxes["lights"].setChecked(True)
+    window.subject_box.setCurrentIndex(window.subject_box.findData("lunar_hdr"))
+    assert not window.shoot_page.checkboxes["lights"].isChecked()
 
 
 def test_every_control_has_a_tooltip(qapp, preferences, tmp_path):

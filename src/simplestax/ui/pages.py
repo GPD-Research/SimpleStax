@@ -316,6 +316,8 @@ class ShootPage(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self._plan: CalibrationPlan | None = None
+        self._subject_key = ""
+        self._target_name = ""
         self._done: dict[str, bool] = {}
         self.checkboxes: dict[str, QCheckBox] = {}
         self.step_order: list[str] = []
@@ -327,7 +329,7 @@ class ShootPage(QWidget):
 
         self.reset_button = QPushButton("Reset checklist")
         self.reset_button.setToolTip("Clear all checkmarks to start a fresh shooting session.")
-        self.reset_button.clicked.connect(self._reset)
+        self.reset_button.clicked.connect(self.reset)
 
         top_row = QHBoxLayout()
         top_row.addWidget(self.summary, 1)
@@ -483,7 +485,18 @@ class ShootPage(QWidget):
                 else:
                     label.setStyleSheet("color: #9aa7bd;")
 
-    def _reset(self) -> None:
+    def set_subject(self, subject: Subject) -> None:
+        if subject.key != self._subject_key:
+            self._subject_key = subject.key
+            self.reset()
+
+    def set_target(self, target: str) -> None:
+        clean = target.strip()
+        if clean != self._target_name:
+            self._target_name = clean
+            self.reset()
+
+    def reset(self) -> None:
         self._done.clear()
         for box in self.checkboxes.values():
             box.setChecked(False)
