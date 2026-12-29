@@ -75,6 +75,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 1.0.0-rc.3 (December 2026)
+
 - UI theme: added a modern dark observatory theme (`Fusion` + `QPalette` + QSS) with rounded
   buttons and inputs, sleek gradient sliders, pill-style sidebar navigation, dark preview frames,
   and translucent dropdown menus and popups.
