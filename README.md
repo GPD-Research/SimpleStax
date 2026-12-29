@@ -95,6 +95,10 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Shoot checklist: redesigned the **Shoot** stage as a spaced, checkable table ordered
+  **Flats (twilight) → Lights (dark sky) → Darks (right after lights at matching temp/ISO/shutter)
+  → Bias**, with live completion count and a **Reset checklist** button.
+
 ## Version 1.0.0-rc.5 (December 2026)
 
 - Workflow handoffs: **Plan → Import** now transfers Target to Subject (remaining editable) and

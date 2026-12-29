@@ -90,9 +90,31 @@ def test_plan_feeds_the_shoot_checklist(qapp, preferences):
     window = MainWindow(preferences)
     window.subject_box.setCurrentIndex(window.subject_box.findData("nebula"))
     window.plan_page.lights.setValue(120)
-    text = window.shoot_page.checklist.text()
+    text = window.shoot_page.checklist_text()
     assert "120 light frames" in text and "darks" in text
+    assert window.shoot_page.step_order == ["flats", "lights", "darks", "bias"]
+    assert "0 of 4 steps done" in window.shoot_page.summary.text()
+
+    # Ticking off flats updates summary and survives plan count adjustments
+    window.shoot_page.checkboxes["flats"].setChecked(True)
+    assert "1 of 4 steps done" in window.shoot_page.summary.text()
+    window.plan_page.lights.setValue(100)
+    assert window.shoot_page.checkboxes["flats"].isChecked()
+    assert "1 of 4 steps done" in window.shoot_page.summary.text()
+
+    window.shoot_page.reset_button.click()
+    assert not window.shoot_page.checkboxes["flats"].isChecked()
+    assert "0 of 4 steps done" in window.shoot_page.summary.text()
+
     assert "NPF" in window.plan_page.result.text()
+
+    # Switching subject or target clears old checkmarks for the new shoot
+    window.shoot_page.checkboxes["lights"].setChecked(True)
+    window.plan_page.target.setText("M42")
+    assert not window.shoot_page.checkboxes["lights"].isChecked()
+    window.shoot_page.checkboxes["lights"].setChecked(True)
+    window.subject_box.setCurrentIndex(window.subject_box.findData("lunar_hdr"))
+    assert not window.shoot_page.checkboxes["lights"].isChecked()
 
 
 def test_every_control_has_a_tooltip(qapp, preferences, tmp_path):
