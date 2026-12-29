@@ -10,7 +10,7 @@ from dataclasses import asdict, dataclass, fields
 
 import numpy as np
 
-from simplestax.finish import LUMA, Measurements, measure, sample
+from simplestax.finish import LUMA, Measurements, measure, white_level
 
 
 @dataclass(frozen=True)
@@ -343,7 +343,9 @@ def apply_linear_prep(
     out = out * gains[:, None, None]
 
     step(0.65, "normalising linear range")
-    scale = float(np.percentile(sample(out)[0], 99.99))
+    post_median = np.maximum(median - shift, 0.0) * gains
+    base_luma = float(LUMA @ post_median)
+    scale = base_luma + white_level(m, 99.99) * float(LUMA @ gains)
     if scale <= 0:
         scale = float(np.max(out))
     if scale > 0:
