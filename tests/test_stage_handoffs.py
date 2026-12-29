@@ -120,3 +120,23 @@ def test_switching_to_moon_hdr_does_not_inherit_galaxy_target(qapp, tmp_path):
     win.subject_box.setCurrentIndex(win.subject_box.findData("galaxy"))
     assert win.import_page.subject_name.currentText() == "M31"
     win.close()
+
+
+def test_calibrate_subject_handoff_matches_case_insensitively(qapp, tmp_path):
+    prefs = _prefs(tmp_path)
+    lib = Library(prefs.library_root)
+    f1, f2 = tmp_path / "a.arw", tmp_path / "b.arw"
+    f1.write_bytes(b"raw")
+    f2.write_bytes(b"raw")
+    p500 = Profile(500.0, 6.3, 20.0, 640)
+    lib.import_frames(lib.plan_import([f1], FrameKind.LIGHT, p500, subject="Andromeda"), p500)
+    lib.import_frames(lib.plan_import([f2], FrameKind.LIGHT, p500, subject="M42"), p500)
+
+    win = MainWindow(prefs)
+    win.subject_box.setCurrentIndex(win.subject_box.findData("nebula"))
+    win.import_page.subject_name.setCurrentText("m42")
+
+    win.show_stage(Stage.CALIBRATE)
+
+    assert win.calibrate_page.subject_name.currentText() == "M42"
+    win.close()

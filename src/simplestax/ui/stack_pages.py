@@ -166,11 +166,15 @@ class CalibratePage(QWidget):
         self.subject_name.clear()
         self.subject_name.addItems(self.library.subjects())
         preferred = self._preferred_subject
-        index = self.subject_name.findText(preferred) if preferred else -1
+        index = (
+            self.subject_name.findText(preferred, Qt.MatchFlag.MatchFixedString)
+            if preferred
+            else -1
+        )
         if index >= 0:
             self._preferred_subject = ""
         else:
-            index = self.subject_name.findText(current)
+            index = self.subject_name.findText(current, Qt.MatchFlag.MatchFixedString)
         self.subject_name.setCurrentIndex(max(index, 0))
         self.subject_name.blockSignals(False)
         self._load_sessions()
