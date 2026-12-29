@@ -95,6 +95,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 1.0.0-rc.4 (December 2026)
+
 - Finish & linear workflow: added an optional **Edit linear files…** pre-processing dialog with
   five ordered astro-specific tools (stack-edge crop, background neutralization, star colour
   calibration, SCNR green removal, gentle Asinh pre-stretch) that saves `prepped.tif` and
