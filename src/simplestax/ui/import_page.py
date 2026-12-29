@@ -170,10 +170,10 @@ class ImportPage(QWidget):
         }
         current = self.subject_name.currentText().strip()
         if subject.engine in (Engine.PLANETARY, Engine.LUNAR_HDR):
-            if not current or current in auto_names:
+            if not current or current in auto_names or current == self._plan_target:
                 self.subject_name.setCurrentText(subject.name)
         elif current in auto_names:
-            self.subject_name.setCurrentText("")
+            self.subject_name.setCurrentText(self._plan_target)
         self.refresh()
 
     def set_advanced(self, advanced: bool) -> None:
@@ -212,7 +212,7 @@ class ImportPage(QWidget):
         self.f_number.setValue(f_number)
         if exposure_s is not None:
             self.exposure.setCurrentText(shutter_label(exposure_s))
-        if target:
+        if target and (self._subject is None or self._subject.engine is Engine.DEEP_SKY):
             self.apply_target(target)
 
     def needed_kinds(self) -> list[FrameKind]:

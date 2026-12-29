@@ -92,7 +92,7 @@ def test_import_subject_and_gear_inform_calibrate_page(qapp, tmp_path):
 def test_camera_seen_does_not_overwrite_import_lens(qapp, tmp_path):
     prefs = _prefs(tmp_path)
     win = MainWindow(prefs)
-    win.subject_box.setCurrentIndex(win.subject_box.findData("moon_hdr"))
+    win.subject_box.setCurrentIndex(win.subject_box.findData("lunar_hdr"))
     win.plan_page.focal.setValue(50.0)
     win.plan_page.f_number.setValue(1.8)
 
@@ -103,4 +103,20 @@ def test_camera_seen_does_not_overwrite_import_lens(qapp, tmp_path):
 
     assert win.import_page.focal.value() == 500.0
     assert win.import_page.f_number.value() == 6.3
+    win.close()
+
+
+def test_switching_to_moon_hdr_does_not_inherit_galaxy_target(qapp, tmp_path):
+    prefs = _prefs(tmp_path)
+    win = MainWindow(prefs)
+    win.subject_box.setCurrentIndex(win.subject_box.findData("galaxy"))
+    win.plan_page.target.setText("M31")
+    assert win.import_page.subject_name.currentText() == "M31"
+
+    win.subject_box.setCurrentIndex(win.subject_box.findData("lunar_hdr"))
+    assert win.import_page.subject_name.currentText() == "Moon HDR"
+
+    # Switching back to Galaxy restores the Plan target
+    win.subject_box.setCurrentIndex(win.subject_box.findData("galaxy"))
+    assert win.import_page.subject_name.currentText() == "M31"
     win.close()
