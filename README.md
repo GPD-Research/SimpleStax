@@ -75,6 +75,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 1.0.0-rc.2 (December 2026)
+
 - Finish: after export, all four output files (`finished.tif`, `finished.png`, linear `stack.tif`,
   and linear `stack.fits`) now have individual **Show in file manager** links, and the linear
   outputs offer one-click launch in installed external editors (Darktable, Siril, GIMP, RawTherapee,
