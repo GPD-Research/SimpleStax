@@ -87,6 +87,7 @@ class PlanPage(QWidget):
         self.manufacturer.addItems([CUSTOM, *SENSOR_FORMATS])
         self.sensor_format = QComboBox()
         self.focal = self._double(14, 2000, 55, " mm")
+        self.focal.setDecimals(1)
         self.f_number = self._double(0.95, 32, 1.8, "", step=0.1)
         self.sensor_width = self._double(4, 60, 23.5, " mm", step=0.1)
         self.sensor_height = self._double(3, 45, 15.6, " mm", step=0.1)
@@ -350,8 +351,8 @@ class ShootPage(QWidget):
         self.table_layout.setVerticalSpacing(14)
         self.table_layout.setColumnStretch(0, 0)
         self.table_layout.setColumnStretch(1, 0)
-        self.table_layout.setColumnStretch(2, 0)
-        self.table_layout.setColumnStretch(3, 2)
+        self.table_layout.setColumnStretch(2, 2)
+        self.table_layout.setColumnStretch(3, 0)
         self.table_layout.setColumnStretch(4, 3)
 
         layout = QVBoxLayout(self)
@@ -380,9 +381,9 @@ class ShootPage(QWidget):
             rows.append(
                 (
                     "flats",
-                    "Flats",
-                    f"{plan.flats} flats",
+                    "Flat Frames",
                     "First — at twilight (dusk sky or flat panel)",
+                    str(plan.flats),
                     "Same focus and aperture as your lights, even light source, "
                     "histogram in the middle third, nothing clipped.",
                 )
@@ -390,9 +391,9 @@ class ShootPage(QWidget):
         rows.append(
             (
                 "lights",
-                "Lights",
-                f"{plan.lights} light frames",
+                "Light Frames",
                 "Once dark — dial in best ISO & shutter",
+                str(plan.lights),
                 "Point at the target, lock focus and aperture, and verify sharp "
                 "stars or crater detail before running the sequence.",
             )
@@ -401,9 +402,9 @@ class ShootPage(QWidget):
             rows.append(
                 (
                     "darks",
-                    "Darks",
-                    f"{plan.darks} darks",
+                    "Dark Frames",
                     "Right after lights (same sensor temp)",
+                    str(plan.darks),
                     "Lens cap on, exact same shutter speed, ISO, and ambient "
                     "temperature you settled on for the lights.",
                 )
@@ -412,24 +413,26 @@ class ShootPage(QWidget):
             rows.append(
                 (
                     "bias",
-                    "Bias",
-                    f"{plan.bias} bias",
+                    "Bias Frames",
                     "Anytime (right after darks is easy)",
+                    str(plan.bias),
                     "Lens cap on, fastest shutter speed your camera allows, same ISO.",
                 )
             )
 
         self._clear_table()
-        headers = ("Done", "Step", "Frames", "When", "How to shoot")
+        headers = ("Done", "Step", "When", "Frames", "How to shoot")
         for col, text in enumerate(headers):
             label = QLabel(text)
             label.setStyleSheet(
                 "color: #8b9bb4; font-weight: 600; font-size: 12px; letter-spacing: 0.4px;"
             )
+            if col == 3:
+                label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.table_layout.addWidget(label, 0, col)
 
         grid_row = 1
-        for key, title, count_text, when_text, how_text in rows:
+        for step_num, (key, title, when_text, count_text, how_text) in enumerate(rows, start=1):
             divider = QFrame()
             divider.setFrameShape(QFrame.Shape.HLine)
             divider.setStyleSheet("background-color: #242e40; max-height: 1px; border: none;")
@@ -442,22 +445,23 @@ class ShootPage(QWidget):
             box.setChecked(checked)
             box.toggled.connect(lambda state, step_key=key: self._toggled(step_key, state))
 
-            title_label = QLabel(f"<b>{title}</b>")
-            count_label = QLabel(count_text)
+            title_label = QLabel(f"<b>{step_num}. {title}</b>")
             when_label = QLabel(when_text)
             when_label.setWordWrap(True)
+            count_label = QLabel(count_text)
+            count_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             how_label = QLabel(how_text)
             how_label.setWordWrap(True)
 
-            labels = [title_label, count_label, when_label, how_label]
+            labels = [title_label, when_label, count_label, how_label]
             self._row_labels[key] = labels
             self.checkboxes[key] = box
             self.step_order.append(key)
 
             self.table_layout.addWidget(box, grid_row, 0, Qt.AlignmentFlag.AlignTop)
             self.table_layout.addWidget(title_label, grid_row, 1, Qt.AlignmentFlag.AlignTop)
-            self.table_layout.addWidget(count_label, grid_row, 2, Qt.AlignmentFlag.AlignTop)
-            self.table_layout.addWidget(when_label, grid_row, 3, Qt.AlignmentFlag.AlignTop)
+            self.table_layout.addWidget(when_label, grid_row, 2, Qt.AlignmentFlag.AlignTop)
+            self.table_layout.addWidget(count_label, grid_row, 3, Qt.AlignmentFlag.AlignTop)
             self.table_layout.addWidget(how_label, grid_row, 4, Qt.AlignmentFlag.AlignTop)
             self._style_row(key, checked)
             grid_row += 1
@@ -472,16 +476,17 @@ class ShootPage(QWidget):
     def _style_row(self, key: str, checked: bool) -> None:
         labels = self._row_labels.get(key, [])
         if checked:
-            for label in labels:
-                label.setStyleSheet("color: #64748b; text-decoration: line-through;")
+            for index, label in enumerate(labels):
+                size = "font-size: 20px; font-weight: 700; " if index == 2 else ""
+                label.setStyleSheet(f"{size}color: #64748b; text-decoration: line-through;")
         else:
             for index, label in enumerate(labels):
                 if index == 0:
                     label.setStyleSheet("color: #e6edf7;")
                 elif index == 1:
-                    label.setStyleSheet("color: #93c5fd; font-weight: 600;")
-                elif index == 2:
                     label.setStyleSheet("color: #cbd5e1;")
+                elif index == 2:
+                    label.setStyleSheet("color: #93c5fd; font-size: 20px; font-weight: 700;")
                 else:
                     label.setStyleSheet("color: #9aa7bd;")
 

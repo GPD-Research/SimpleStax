@@ -24,11 +24,12 @@ from PySide6.QtWidgets import (
 from simplestax.engines import pss
 from simplestax.frames import FrameKind
 from simplestax.library import Library, Profile, Session
-from simplestax.planning import calibration_recommendation_note, shutter_label
+from simplestax.planning import CalibrationPlan, calibration_recommendation_note, shutter_label
 from simplestax.settings import Preferences
 from simplestax.stacking import (
     CALIBRATION_KINDS,
     DEFAULT_KAPPA,
+    StackJob,
     calibration_advice,
     engine_command,
     output_folder,
@@ -260,6 +261,23 @@ class CalibratePage(QWidget):
             )
 
 
+STACK_GREEN = "#4ade80"
+STACK_YELLOW = "#facc15"
+STACK_RED = "#f87171"
+STACK_MUTED = "#9aa7bd"
+
+
+def stack_kept_color(kept: int, recommended: int) -> str:
+    """Traffic-light color comparing kept light frames against Shoot's recommendation."""
+    if recommended <= 0:
+        return STACK_MUTED
+    if kept >= recommended:
+        return STACK_GREEN
+    if kept >= 0.90 * recommended:
+        return STACK_YELLOW
+    return STACK_RED
+
+
 class StackPage(QWidget):
     """Runs the deep-sky engine in its own process and shows its progress and result."""
 
@@ -334,8 +352,23 @@ class StackPage(QWidget):
         buttons.addStretch()
         buttons.addWidget(self.open_button)
         buttons.addWidget(self.finish_button)
+        self._last_job: StackJob | None = None
+        self._recommended_lights = 0
+        self._keep_color = STACK_MUTED
+        self.plan_badge = QLabel()
+        self.plan_badge.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.plan_badge.setStyleSheet(
+            "background-color: #141a24; border: 1px solid #283244; "
+            "border-radius: 8px; padding: 6px 12px; color: #9aa7bd;"
+        )
+        self.plan_badge.hide()
+
+        header_row = QHBoxLayout()
+        header_row.addWidget(_heading(Stage.STACK), 1)
+        header_row.addWidget(self.plan_badge, 0, Qt.AlignmentFlag.AlignTop)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(_heading(Stage.STACK))
+        layout.addLayout(header_row)
         layout.addWidget(self.summary)
         layout.addLayout(form)
         layout.addLayout(buttons)
@@ -346,7 +379,9 @@ class StackPage(QWidget):
         self._workflow = ""
         self._pss: str | None = None
         self._installing = False
+        self.keep_percent.valueChanged.connect(self._update_keep_quality)
         self._update_buttons()
+        self._update_keep_quality()
 
     def set_subject(self, subject: Subject) -> None:
         self._engine = subject.engine
@@ -381,6 +416,50 @@ class StackPage(QWidget):
         elif self._process is None and self.result is None:
             self.status.setText("")
         self._update_buttons()
+        self._update_keep_quality()
+
+    def set_plan(self, plan: CalibrationPlan | None) -> None:
+        self._recommended_lights = plan.lights if plan is not None else 0
+        self._update_keep_quality()
+
+    def kept_light_count(self) -> int:
+        if self.selection is None:
+            return 0
+        total = sum(s.lights for s in self.selection.sessions)
+        if total <= 0:
+            return 0
+        return max(1, round(total * self.keep_percent.value() / 100))
+
+    def keep_quality_color(self) -> str:
+        return self._keep_color
+
+    def _update_keep_quality(self) -> None:
+        rec = self._recommended_lights
+        if rec <= 0:
+            self._keep_color = STACK_MUTED
+            self.plan_badge.hide()
+            return
+        if self.selection is not None and self._engine is Engine.DEEP_SKY:
+            total = sum(s.lights for s in self.selection.sessions)
+            kept = self.kept_light_count()
+            color = stack_kept_color(kept, rec)
+            self._keep_color = color
+            self.plan_badge.setText(
+                f"Keeping <b style='color:{color};'>{kept}</b> of {total} lights "
+                f"· Shoot rec: <b>{rec}</b>"
+            )
+            self.plan_badge.setStyleSheet(
+                f"background-color: #141a24; border: 1px solid {color}; "
+                "border-radius: 8px; padding: 6px 12px; color: #cbd5e1;"
+            )
+        else:
+            self._keep_color = STACK_MUTED
+            self.plan_badge.setText(f"Shoot rec: <b>{rec}</b> lights")
+            self.plan_badge.setStyleSheet(
+                "background-color: #141a24; border: 1px solid #283244; "
+                "border-radius: 8px; padding: 6px 12px; color: #9aa7bd;"
+            )
+        self.plan_badge.show()
 
     def set_selection(self, selection: StackSelection) -> None:
         self.selection = selection
@@ -391,6 +470,7 @@ class StackPage(QWidget):
             f"<b>{selection.subject}</b>: {lights} lights from {nights}. Calibration: {used}."
         )
         self._update_buttons()
+        self._update_keep_quality()
 
     def _update_buttons(self) -> None:
         running = self._process is not None
@@ -421,6 +501,7 @@ class StackPage(QWidget):
             stack_percent=self.keep_percent.value(),
         )
         job.workflow = self._workflow
+        self._last_job = job
         out.mkdir(parents=True, exist_ok=True)
         job_path = out / "job.json"
         job_path.write_text(job.to_json())
@@ -485,6 +566,20 @@ class StackPage(QWidget):
             self.show_result(message["result"])
 
     def show_result(self, result: dict) -> None:
+        if "frame_counts" not in result and self._last_job is not None:
+            job = self._last_job
+            total_lights = sum(len(s.lights) for s in job.sessions)
+            result = {
+                **result,
+                "frame_counts": {
+                    "lights_used": int(result.get("stacked", total_lights)),
+                    "lights_total": total_lights,
+                    "darks": sum(len(s.darks) for s in job.sessions),
+                    "flats": sum(len(s.flats) for s in job.sessions),
+                    "bias": sum(len(s.bias) for s in job.sessions),
+                    "stack_percent": result.get("stack_percent"),
+                },
+            }
         self.result = result
         if result.get("engine") == "planetary":
             lines = [
