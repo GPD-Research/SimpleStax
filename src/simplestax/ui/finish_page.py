@@ -396,8 +396,7 @@ class FinishPage(QWidget):
         if finished_tif is not None:
             lines.append(
                 f"• <b>{escape(finished_tif.name)}</b> (16-bit finished) — "
-                '<a href="reveal:finished_tif">Show in file manager</a> · '
-                '<a href="view">View full size</a>'
+                '<a href="reveal:finished_tif">Show in file manager</a>'
             )
         if finished_png is not None:
             lines.append(
