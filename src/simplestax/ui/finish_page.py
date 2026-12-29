@@ -26,6 +26,7 @@ from simplestax.finish import FinishSettings, Measurements, auto_settings, finis
 from simplestax.output import read_fits
 from simplestax.stacking import engine_command, parse_engine_line
 from simplestax.stages import Stage
+from simplestax.ui.checklist_window import launch_checklist_process
 from simplestax.ui.widgets import (
     ExternalEditor,
     ImageViewerDialog,
@@ -193,6 +194,18 @@ class FinishPage(QWidget):
         self.open_button = QPushButton("Show in file manager")
         self.open_button.setToolTip("Open the file browser with finished.tif highlighted.")
         self.open_button.clicked.connect(self._open_folder)
+        self.linear_prep_button = QPushButton("Edit linear files…")
+        self.linear_prep_button.setToolTip(
+            "Optional 5-step astro pre-processing for the linear stack before opening an external "
+            "editor."
+        )
+        self.linear_prep_button.clicked.connect(self.open_linear_prep)
+        self.checklist_button = QPushButton("Launch checklist")
+        self.checklist_button.setToolTip(
+            "Open a floating post-processing checklist window (stays open even if you close "
+            "SimpleStax)."
+        )
+        self.checklist_button.clicked.connect(self.launch_checklist)
         self.meter = ProgressMeter()
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -213,6 +226,11 @@ class FinishPage(QWidget):
         buttons.addWidget(self.view_button)
         buttons.addWidget(self.open_button)
         controls.addLayout(buttons)
+        linear_buttons = QHBoxLayout()
+        linear_buttons.addWidget(self.linear_prep_button)
+        linear_buttons.addWidget(self.checklist_button)
+        linear_buttons.addStretch()
+        controls.addLayout(linear_buttons)
         controls.addWidget(self.meter)
         controls.addWidget(self.status)
         controls.addStretch()
@@ -296,6 +314,8 @@ class FinishPage(QWidget):
             slider.setEnabled(loaded)
         self.view_button.setEnabled(self.result is not None)
         self.open_button.setEnabled(self.result is not None)
+        self.linear_prep_button.setEnabled(loaded)
+        self.checklist_button.setEnabled(loaded)
         mark_next_step(self.export_button, loaded and self.result is None)
         mark_next_step(self.view_button, self.result is not None)
 
@@ -418,6 +438,11 @@ class FinishPage(QWidget):
                 '<a href="reveal:stack_fits">Show in file manager</a> · '
                 f"{self._editor_links('stack_fits')}"
             )
+        if stack_fits is not None or stack_tif is not None:
+            lines.append(
+                '• Linear workflow helpers — <a href="linear_prep">Edit linear files…</a> · '
+                '<a href="checklist">Launch checklist window</a>'
+            )
         return "<br>".join(lines)
 
     def _finished(self, *_args) -> None:
@@ -436,6 +461,10 @@ class FinishPage(QWidget):
             self.open_viewer()
         elif target == "reveal":
             self._open_folder()
+        elif target == "linear_prep":
+            self.open_linear_prep()
+        elif target == "checklist":
+            self.launch_checklist()
         elif target.startswith("reveal:"):
             path = self._output_files.get(target.split(":", 1)[1])
             if path is not None:
@@ -481,6 +510,24 @@ class FinishPage(QWidget):
         dialog = ImageViewerDialog(png if png.exists() else tiff, reveal_path=tiff, parent=self)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.exec()
+
+    def open_linear_prep(self) -> None:
+        if self.stack is None or self.measurements is None:
+            return
+        from simplestax.ui.linear_prep_dialog import LinearPrepDialog
+
+        dialog = LinearPrepDialog(
+            Path(self.stack["fits"]),
+            self.subject_key,
+            self.measurements,
+            small_rgb=self._small,
+            parent=self,
+        )
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.exec()
+
+    def launch_checklist(self) -> None:
+        launch_checklist_process(self.subject_key, prepped=False)
 
     def _open_folder(self) -> None:
         if self.result:
