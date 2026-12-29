@@ -10,6 +10,11 @@ if sys.argv[1:3] == ["--engine", "finish"]:
 
     raise SystemExit(main(sys.argv[3:]))
 
+if sys.argv[1:3] == ["--engine", "linear-prep"]:
+    from simplestax.engines.linear_prep import main
+
+    raise SystemExit(main(sys.argv[3:]))
+
 if sys.argv[1:3] == ["--engine", "planetary"]:
     from simplestax.engines.planetary import main
 

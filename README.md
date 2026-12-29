@@ -75,6 +75,13 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Finish & linear workflow: added an optional **Edit linear files…** pre-processing dialog with
+  five ordered astro-specific tools (stack-edge crop, background neutralization, star colour
+  calibration, SCNR green removal, gentle Asinh pre-stretch) that saves `prepped.tif` and
+  `prepped.fits` for external editors, plus a detached **Launch checklist** floating window
+  (subject-specific ordered checkboxes, **Always on top** toggle, and non-blocking stay-open **`i`**
+  guide cards with `×` close buttons that automatically include or omit the 5 linear steps).
+
 ## Version 1.0.0-rc.3 (December 2026)
 
 - UI theme: added a modern dark observatory theme (`Fusion` + `QPalette` + QSS) with rounded
