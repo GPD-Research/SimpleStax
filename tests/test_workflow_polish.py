@@ -13,6 +13,7 @@ from simplestax.library import Library, Profile, Session
 from simplestax.output import write_fits
 from simplestax.planning import CalibrationPlan
 from simplestax.settings import Preferences
+from simplestax.stacking import FrameGroup, StackJob
 from simplestax.ui.import_page import COUNT_GREEN, COUNT_RED, COUNT_YELLOW, import_count_color
 from simplestax.ui.main_window import MainWindow
 from simplestax.ui.stack_pages import (
@@ -150,21 +151,29 @@ def test_finish_page_shows_actual_frame_count_summary(qapp, tmp_path):
     rgb = np.full((3, 16, 16), 0.2, dtype=np.float32)
     write_fits(fits_path, rgb)
 
-    win.finish_page.set_stack(
+    win.stack_page._last_job = StackJob(
+        groups=[
+            FrameGroup(
+                night="2026-12-29",
+                lights=[f"L{i}.arw" for i in range(50)],
+                darks=[f"D{i}.arw" for i in range(20)],
+                flats=[f"F{i}.arw" for i in range(20)],
+                bias=[f"B{i}.arw" for i in range(25)],
+            )
+        ],
+        output=str(tmp_path),
+        subject="M31",
+    )
+    win.stack_page.show_result(
         {
             "fits": str(fits_path),
             "tiff": str(tmp_path / "stack.tif"),
+            "preview": str(tmp_path / "stack_preview.png"),
             "stacked": 45,
-            "frame_counts": {
-                "lights_used": 45,
-                "lights_total": 50,
-                "darks": 20,
-                "flats": 20,
-                "bias": 25,
-                "stack_percent": 90,
-            },
-        },
-        "galaxy",
+            "skipped": [],
+            "stack_percent": 90,
+            "rejected_percent": 0.5,
+        }
     )
     text = win.finish_page.frame_summary.text()
     assert not win.finish_page.frame_summary.isHidden()

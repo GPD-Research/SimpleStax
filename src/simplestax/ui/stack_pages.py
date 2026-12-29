@@ -568,15 +568,15 @@ class StackPage(QWidget):
     def show_result(self, result: dict) -> None:
         if "frame_counts" not in result and self._last_job is not None:
             job = self._last_job
-            total_lights = sum(len(s.lights) for s in job.sessions)
+            total_lights = job.light_count
             result = {
                 **result,
                 "frame_counts": {
                     "lights_used": int(result.get("stacked", total_lights)),
                     "lights_total": total_lights,
-                    "darks": sum(len(s.darks) for s in job.sessions),
-                    "flats": sum(len(s.flats) for s in job.sessions),
-                    "bias": sum(len(s.bias) for s in job.sessions),
+                    "darks": sum(len(g.darks) for g in job.groups),
+                    "flats": sum(len(g.flats) for g in job.groups),
+                    "bias": sum(len(g.bias) for g in job.groups),
                     "stack_percent": result.get("stack_percent"),
                 },
             }
