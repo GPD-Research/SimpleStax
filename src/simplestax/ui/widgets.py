@@ -410,7 +410,7 @@ class ProgressMeter(QLabel):
         self.hide()
 
 
-NEXT_STEP_STYLE = "border: 2px solid #d32f2f; border-radius: 4px; padding: 3px;"
+NEXT_STEP_STYLE = "border: 2px solid #e05a4f; border-radius: 8px; padding: 5px 12px;"
 
 
 def mark_next_step(widget: QWidget, on: bool) -> None:
