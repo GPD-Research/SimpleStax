@@ -355,11 +355,19 @@ class ShootPage(QWidget):
         self.table_layout.setColumnStretch(3, 0)
         self.table_layout.setColumnStretch(4, 3)
 
+        self.buffer_note = QLabel(
+            "Tip: Shooting 10–15% more frames than the minimum counts above leaves headroom "
+            "for a stronger stack after sharpness ranking and rejection filter out weaker frames."
+        )
+        self.buffer_note.setWordWrap(True)
+        self.buffer_note.setStyleSheet("color: #9aa7bd; font-size: 12px;")
+
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
         layout.addWidget(_heading(Stage.SHOOT))
         layout.addLayout(top_row)
         layout.addWidget(self.table_card)
+        layout.addWidget(self.buffer_note)
         layout.addStretch()
 
     def _clear_table(self) -> None:
@@ -421,7 +429,7 @@ class ShootPage(QWidget):
             )
 
         self._clear_table()
-        headers = ("Done", "Step", "When", "Frames", "How to shoot")
+        headers = ("Done", "Step", "When", "Minimum Frames", "How to shoot")
         for col, text in enumerate(headers):
             label = QLabel(text)
             label.setStyleSheet(
