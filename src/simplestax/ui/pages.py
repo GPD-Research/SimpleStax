@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -312,27 +315,198 @@ class PlanPage(QWidget):
 class ShootPage(QWidget):
     def __init__(self) -> None:
         super().__init__()
-        self.checklist = QLabel()
-        self.checklist.setWordWrap(True)
+        self._plan: CalibrationPlan | None = None
+        self._done: dict[str, bool] = {}
+        self.checkboxes: dict[str, QCheckBox] = {}
+        self.step_order: list[str] = []
+        self._row_labels: dict[str, list[QLabel]] = {}
+
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        self.summary.setStyleSheet("color: #9aa7bd;")
+
+        self.reset_button = QPushButton("Reset checklist")
+        self.reset_button.setToolTip("Clear all checkmarks to start a fresh shooting session.")
+        self.reset_button.clicked.connect(self._reset)
+
+        top_row = QHBoxLayout()
+        top_row.addWidget(self.summary, 1)
+        top_row.addWidget(self.reset_button)
+
+        self.table_card = QFrame()
+        self.table_card.setObjectName("shootChecklistCard")
+        self.table_card.setStyleSheet(
+            "QFrame#shootChecklistCard {"
+            "  background-color: #141a24;"
+            "  border: 1px solid #283244;"
+            "  border-radius: 10px;"
+            "}"
+        )
+        self.table_layout = QGridLayout(self.table_card)
+        self.table_layout.setContentsMargins(18, 16, 18, 16)
+        self.table_layout.setHorizontalSpacing(20)
+        self.table_layout.setVerticalSpacing(14)
+        self.table_layout.setColumnStretch(0, 0)
+        self.table_layout.setColumnStretch(1, 0)
+        self.table_layout.setColumnStretch(2, 0)
+        self.table_layout.setColumnStretch(3, 2)
+        self.table_layout.setColumnStretch(4, 3)
+
         layout = QVBoxLayout(self)
+        layout.setSpacing(12)
         layout.addWidget(_heading(Stage.SHOOT))
-        layout.addWidget(self.checklist)
+        layout.addLayout(top_row)
+        layout.addWidget(self.table_card)
         layout.addStretch()
+
+    def _clear_table(self) -> None:
+        while self.table_layout.count():
+            item = self.table_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self.checkboxes.clear()
+        self.step_order.clear()
+        self._row_labels.clear()
 
     def set_plan(self, plan: CalibrationPlan | None) -> None:
         if plan is None:
             return
-        steps = [f"{plan.lights} light frames of the target, focus and settings locked."]
-        if plan.darks:
-            steps.append(f"{plan.darks} darks: lens cap on, same exposure, ISO and temperature.")
+        self._plan = plan
+        rows: list[tuple[str, str, str, str, str]] = []
         if plan.flats:
-            steps.append(
-                f"{plan.flats} flats: same focus and aperture, even light, histogram in "
-                "the middle third, nothing clipped."
+            rows.append(
+                (
+                    "flats",
+                    "Flats",
+                    f"{plan.flats} flats",
+                    "First — at twilight (dusk sky or flat panel)",
+                    "Same focus and aperture as your lights, even light source, "
+                    "histogram in the middle third, nothing clipped.",
+                )
+            )
+        rows.append(
+            (
+                "lights",
+                "Lights",
+                f"{plan.lights} light frames",
+                "Once dark — dial in best ISO & shutter",
+                "Point at the target, lock focus and aperture, and verify sharp "
+                "stars or crater detail before running the sequence.",
+            )
+        )
+        if plan.darks:
+            rows.append(
+                (
+                    "darks",
+                    "Darks",
+                    f"{plan.darks} darks",
+                    "Right after lights (same sensor temp)",
+                    "Lens cap on, exact same shutter speed, ISO, and ambient "
+                    "temperature you settled on for the lights.",
+                )
             )
         if plan.bias:
-            steps.append(f"{plan.bias} bias: lens cap on, fastest shutter speed, same ISO.")
-        self.checklist.setText("<ol>" + "".join(f"<li>{s}</li>" for s in steps) + "</ol>")
+            rows.append(
+                (
+                    "bias",
+                    "Bias",
+                    f"{plan.bias} bias",
+                    "Anytime (right after darks is easy)",
+                    "Lens cap on, fastest shutter speed your camera allows, same ISO.",
+                )
+            )
+
+        self._clear_table()
+        headers = ("Done", "Step", "Frames", "When", "How to shoot")
+        for col, text in enumerate(headers):
+            label = QLabel(text)
+            label.setStyleSheet(
+                "color: #8b9bb4; font-weight: 600; font-size: 12px; letter-spacing: 0.4px;"
+            )
+            self.table_layout.addWidget(label, 0, col)
+
+        grid_row = 1
+        for key, title, count_text, when_text, how_text in rows:
+            divider = QFrame()
+            divider.setFrameShape(QFrame.Shape.HLine)
+            divider.setStyleSheet("background-color: #242e40; max-height: 1px; border: none;")
+            self.table_layout.addWidget(divider, grid_row, 0, 1, 5)
+            grid_row += 1
+
+            box = QCheckBox()
+            box.setToolTip(f"Mark {title} complete.")
+            checked = self._done.get(key, False)
+            box.setChecked(checked)
+            box.toggled.connect(lambda state, step_key=key: self._toggled(step_key, state))
+
+            title_label = QLabel(f"<b>{title}</b>")
+            count_label = QLabel(count_text)
+            when_label = QLabel(when_text)
+            when_label.setWordWrap(True)
+            how_label = QLabel(how_text)
+            how_label.setWordWrap(True)
+
+            labels = [title_label, count_label, when_label, how_label]
+            self._row_labels[key] = labels
+            self.checkboxes[key] = box
+            self.step_order.append(key)
+
+            self.table_layout.addWidget(box, grid_row, 0, Qt.AlignmentFlag.AlignTop)
+            self.table_layout.addWidget(title_label, grid_row, 1, Qt.AlignmentFlag.AlignTop)
+            self.table_layout.addWidget(count_label, grid_row, 2, Qt.AlignmentFlag.AlignTop)
+            self.table_layout.addWidget(when_label, grid_row, 3, Qt.AlignmentFlag.AlignTop)
+            self.table_layout.addWidget(how_label, grid_row, 4, Qt.AlignmentFlag.AlignTop)
+            self._style_row(key, checked)
+            grid_row += 1
+
+        self._update_summary()
+
+    def _toggled(self, key: str, checked: bool) -> None:
+        self._done[key] = checked
+        self._style_row(key, checked)
+        self._update_summary()
+
+    def _style_row(self, key: str, checked: bool) -> None:
+        labels = self._row_labels.get(key, [])
+        if checked:
+            for label in labels:
+                label.setStyleSheet("color: #64748b; text-decoration: line-through;")
+        else:
+            for index, label in enumerate(labels):
+                if index == 0:
+                    label.setStyleSheet("color: #e6edf7;")
+                elif index == 1:
+                    label.setStyleSheet("color: #93c5fd; font-weight: 600;")
+                elif index == 2:
+                    label.setStyleSheet("color: #cbd5e1;")
+                else:
+                    label.setStyleSheet("color: #9aa7bd;")
+
+    def _reset(self) -> None:
+        self._done.clear()
+        for box in self.checkboxes.values():
+            box.setChecked(False)
+        self._update_summary()
+
+    def _update_summary(self) -> None:
+        if self._plan is None:
+            self.summary.setText("")
+            return
+        done = sum(1 for key in self.step_order if self.checkboxes[key].isChecked())
+        total_steps = len(self.step_order)
+        self.summary.setText(
+            f"{done} of {total_steps} steps done · "
+            f"{self._plan.lights} lights, {self._plan.darks} darks, "
+            f"{self._plan.flats} flats, {self._plan.bias} bias ({self._plan.total} frames total)."
+        )
+
+    def checklist_text(self) -> str:
+        """Plain-text summary of all visible checklist rows (useful for tests)."""
+        parts: list[str] = []
+        for key in self.step_order:
+            parts.append(" ".join(label.text() for label in self._row_labels.get(key, [])))
+        return "\n".join(parts)
 
 
 class StagePage(QWidget):

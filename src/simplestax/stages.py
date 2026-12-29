@@ -13,7 +13,10 @@ class Stage(Enum):
         "Pick a video clip, extract & preview the sharpest frames, then stack.",
     )
     PLAN = ("Plan", "What to shoot, with which lens, and how many frames of each kind.")
-    SHOOT = ("Shoot", "A checklist for the night: lights first, then darks, flats and bias.")
+    SHOOT = (
+        "Shoot",
+        "A checklist for the night: flats at twilight, lights once dark, then darks and bias.",
+    )
     IMPORT = ("Import", "Bring in the frames, sort them by kind and reject unusable ones.")
     CALIBRATE = ("Calibrate", "Build master darks, flats and bias and apply them to the lights.")
     STACK = ("Stack", "Register the lights, reject outliers and combine them.")
