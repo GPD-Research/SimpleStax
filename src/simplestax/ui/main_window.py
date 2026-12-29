@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -18,6 +19,7 @@ from simplestax import __version__
 from simplestax.settings import Preferences
 from simplestax.stages import Stage, visible_stages
 from simplestax.subjects import SUBJECTS, Subject, subject
+from simplestax.ui.about_dialog import AboutDialog
 from simplestax.ui.finish_page import FinishPage
 from simplestax.ui.import_page import ImportPage
 from simplestax.ui.pages import PlanPage, ShootPage, StagePage
@@ -48,6 +50,11 @@ class MainWindow(QMainWindow):
         self.guided_box.setToolTip(
             "Show the Plan and Shoot steps for this subject. Turn off to go straight to Import."
         )
+        self.about_button = QPushButton("About")
+        self.about_button.setToolTip(
+            "App version, processing pipeline flowchart, and open-source credits."
+        )
+        self.about_button.clicked.connect(self.open_about)
 
         self.steps = QListWidget()
         self.steps.setFixedWidth(180)
@@ -79,6 +86,7 @@ class MainWindow(QMainWindow):
         top.addStretch()
         top.addWidget(self.advanced_box)
         top.addWidget(self.guided_box)
+        top.addWidget(self.about_button)
         body = QHBoxLayout()
         body.addWidget(self.steps)
         body.addWidget(self.pages, 1)
@@ -203,6 +211,11 @@ class MainWindow(QMainWindow):
     def _step_selected(self, item: QListWidgetItem | None, _previous=None) -> None:
         if item is not None:
             self.pages.setCurrentWidget(self.page_for[item.data(Qt.ItemDataRole.UserRole)])
+
+    def open_about(self) -> None:
+        dialog = AboutDialog(parent=self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.exec()
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt override
         self.video_page.cleanup()

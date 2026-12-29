@@ -75,6 +75,11 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Top bar: added an **About** dialog showing the app name, version, open-source credits (PSS,
+  FFmpeg, LibRaw/`rawpy`, `astroalign`, Astropy/NumPy/SciPy, PySide6, SIMBAD), and a visual
+  pipeline flowchart highlighting how each workflow hands data between SimpleStax's own
+  preprocessing/stacking/finishing scripts and external engines.
+
 ## Version 1.0.0-rc.2 (December 2026)
 
 - Finish: after export, all four output files (`finished.tif`, `finished.png`, linear `stack.tif`,
