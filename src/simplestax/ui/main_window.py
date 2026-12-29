@@ -33,6 +33,7 @@ class MainWindow(QMainWindow):
         self.preferences = preferences or Preferences()
         self.setWindowTitle(f"SimpleStax {__version__}")
         self.resize(960, 640)
+        self._syncing_camera = False
 
         self.subject_box = QComboBox()
         for item in SUBJECTS:
@@ -183,9 +184,15 @@ class MainWindow(QMainWindow):
 
     def _camera_seen(self, model: str) -> None:
         self.preferences.camera_model = model
-        self.plan_page.apply_camera(model)
+        self._syncing_camera = True
+        try:
+            self.plan_page.apply_camera(model)
+        finally:
+            self._syncing_camera = False
 
     def _plan_to_import(self, _plan=None) -> None:
+        if self._syncing_camera:
+            return
         page = self.plan_page
         self.import_page.apply_plan(
             page.focal.value(),

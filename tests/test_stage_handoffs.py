@@ -87,3 +87,20 @@ def test_import_subject_and_gear_inform_calibrate_page(qapp, tmp_path):
     assert len(checked) == 1
     assert checked[0].profile == p500
     win.close()
+
+
+def test_camera_seen_does_not_overwrite_import_lens(qapp, tmp_path):
+    prefs = _prefs(tmp_path)
+    win = MainWindow(prefs)
+    win.subject_box.setCurrentIndex(win.subject_box.findData("moon_hdr"))
+    win.plan_page.focal.setValue(50.0)
+    win.plan_page.f_number.setValue(1.8)
+
+    # Simulate EXIF from imported Moon HDR lights setting Import's lens, then emitting camera_seen
+    win.import_page.focal.setValue(500.0)
+    win.import_page.f_number.setValue(6.3)
+    win.import_page.camera_seen.emit("ILCE-6000")
+
+    assert win.import_page.focal.value() == 500.0
+    assert win.import_page.f_number.value() == 6.3
+    win.close()
