@@ -566,18 +566,28 @@ class StackPage(QWidget):
             self.show_result(message["result"])
 
     def show_result(self, result: dict) -> None:
-        if "frame_counts" not in result and self._last_job is not None:
+        if (
+            "frame_counts" not in result
+            and self._last_job is not None
+            and result.get("engine") != "planetary"
+        ):
             job = self._last_job
             total_lights = job.light_count
+            used_lights = int(result.get("stacked", total_lights))
+            actual_pct = (
+                round(100 * used_lights / total_lights)
+                if total_lights > 0 and used_lights != total_lights
+                else None
+            )
             result = {
                 **result,
                 "frame_counts": {
-                    "lights_used": int(result.get("stacked", total_lights)),
+                    "lights_used": used_lights,
                     "lights_total": total_lights,
                     "darks": sum(len(g.darks) for g in job.groups),
                     "flats": sum(len(g.flats) for g in job.groups),
                     "bias": sum(len(g.bias) for g in job.groups),
-                    "stack_percent": result.get("stack_percent"),
+                    "stack_percent": actual_pct,
                 },
             }
         self.result = result
