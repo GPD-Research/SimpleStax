@@ -97,6 +97,8 @@ def test_plan_feeds_the_shoot_checklist(qapp, preferences):
     assert "4. Bias Frames" in text
     assert window.shoot_page.step_order == ["flats", "lights", "darks", "bias"]
     assert "0 of 4 steps done" in window.shoot_page.summary.text()
+    assert window.shoot_page.table_layout.itemAtPosition(0, 3).widget().text() == "Minimum Frames"
+    assert "10–15%" in window.shoot_page.buffer_note.text()
 
     # Ticking off flats updates summary and survives plan count adjustments
     window.shoot_page.checkboxes["flats"].setChecked(True)
