@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from simplestax.engines import pss
 from simplestax.frames import FrameKind
-from simplestax.library import Library, Session
+from simplestax.library import Library, Profile, Session
 from simplestax.planning import calibration_recommendation_note, shutter_label
 from simplestax.settings import Preferences
 from simplestax.stacking import (
@@ -83,6 +83,14 @@ class CalibratePage(QWidget):
         self.library = Library(preferences.library_root)
         self._subject: Subject | None = None
         self._counts: dict[str, dict[FrameKind, int]] = {}
+        self._preferred_subject = ""
+        self._preferred_profile: Profile | None = None
+        self._camera_label = ""
+
+        self.context_label = QLabel()
+        self.context_label.setWordWrap(True)
+        self.context_label.setStyleSheet("color: #9aa7bd;")
+        self.context_label.hide()
 
         self.subject_name = QComboBox()
         self.subject_name.setToolTip("The subject whose lights you want to stack.")
@@ -111,6 +119,7 @@ class CalibratePage(QWidget):
         form.addRow("Subject", self.subject_name)
         layout = QVBoxLayout(self)
         layout.addWidget(_heading(Stage.CALIBRATE))
+        layout.addWidget(self.context_label)
         layout.addLayout(form)
         layout.addWidget(self.sessions, 1)
         layout.addLayout(use_row)
@@ -125,6 +134,27 @@ class CalibratePage(QWidget):
         self._subject = current
         self._refresh_advice()
 
+    def set_import_context(
+        self,
+        subject_name: str,
+        profile: Profile | None = None,
+        camera_label: str = "",
+    ) -> None:
+        """Carry subject, lens/exposure profile, and camera model from Import into Calibrate."""
+        self._preferred_subject = subject_name.strip()
+        self._preferred_profile = profile
+        self._camera_label = camera_label.strip()
+        parts = []
+        if self._camera_label:
+            parts.append(self._camera_label)
+        if profile is not None:
+            parts.append(f"{profile.focal_mm:g} mm f/{profile.f_number:g}")
+        if parts:
+            self.context_label.setText(f"Active gear: {' · '.join(parts)}")
+            self.context_label.show()
+        else:
+            self.context_label.hide()
+
     def showEvent(self, event) -> None:  # noqa: N802 - Qt override
         self.refresh()
         super().showEvent(event)
@@ -135,22 +165,46 @@ class CalibratePage(QWidget):
         self.subject_name.blockSignals(True)
         self.subject_name.clear()
         self.subject_name.addItems(self.library.subjects())
-        index = self.subject_name.findText(current)
+        preferred = self._preferred_subject
+        index = self.subject_name.findText(preferred) if preferred else -1
+        if index >= 0:
+            self._preferred_subject = ""
+        else:
+            index = self.subject_name.findText(current)
         self.subject_name.setCurrentIndex(max(index, 0))
         self.subject_name.blockSignals(False)
         self._load_sessions()
+
+    def _matching_indices(self, sessions: list[Session]) -> set[int]:
+        pref = self._preferred_profile
+        if pref is None or not sessions:
+            return {0} if sessions else set()
+        exact = {i for i, s in enumerate(sessions) if s.profile == pref}
+        if exact:
+            return exact
+        lens = {
+            i
+            for i, s in enumerate(sessions)
+            if abs(s.profile.focal_mm - pref.focal_mm) < 0.5
+            and abs(s.profile.f_number - pref.f_number) < 0.05
+        }
+        return lens if lens else {0}
 
     def _load_sessions(self) -> None:
         subject = self.subject_name.currentText()
         self.sessions.blockSignals(True)
         self.sessions.clear()
         self._counts = {}
-        for number, session in enumerate(self.library.sessions(subject) if subject else []):
+        sessions = self.library.sessions(subject) if subject else []
+        checked = self._matching_indices(sessions)
+        for number, session in enumerate(sessions):
             counts = self.library.counts(session.night, subject, session.profile)
             item = QListWidgetItem(session_label(session, counts))
             item.setData(Qt.ItemDataRole.UserRole, session)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if number == 0 else Qt.CheckState.Unchecked)
+            item.setCheckState(
+                Qt.CheckState.Checked if number in checked else Qt.CheckState.Unchecked
+            )
             self._counts[item.text()] = counts
             self.sessions.addItem(item)
         self.sessions.blockSignals(False)

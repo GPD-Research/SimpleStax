@@ -98,6 +98,7 @@ class MainWindow(QMainWindow):
 
         self.plan_page.plan_changed.connect(self.shoot_page.set_plan)
         self.plan_page.plan_changed.connect(self._plan_to_import)
+        self.plan_page.target_changed.connect(self.import_page.apply_target)
         self.plan_page.skip_requested.connect(lambda: self.show_stage(Stage.IMPORT))
         self.import_page.camera_seen.connect(self._camera_seen)
         self.import_page.continue_to_stack.connect(self._import_to_stack)
@@ -186,8 +187,20 @@ class MainWindow(QMainWindow):
 
     def _plan_to_import(self, _plan=None) -> None:
         page = self.plan_page
-        if page.exposure_s is not None:
-            self.import_page.apply_plan(page.focal.value(), page.f_number.value(), page.exposure_s)
+        self.import_page.apply_plan(
+            page.focal.value(),
+            page.f_number.value(),
+            page.exposure_s,
+            target=page.target.text().strip(),
+        )
+
+    def _sync_import_to_calibrate(self) -> None:
+        camera = self.preferences.camera_model or self.plan_page.camera_label()
+        self.calibrate_page.set_import_context(
+            self.import_page.subject_name.currentText().strip(),
+            self.import_page.profile(),
+            camera_label=camera,
+        )
 
     def _guided_toggled(self, enabled: bool) -> None:
         self.preferences.set_wizard_enabled(self.subject.key, enabled)
@@ -210,7 +223,11 @@ class MainWindow(QMainWindow):
 
     def _step_selected(self, item: QListWidgetItem | None, _previous=None) -> None:
         if item is not None:
-            self.pages.setCurrentWidget(self.page_for[item.data(Qt.ItemDataRole.UserRole)])
+            stage = item.data(Qt.ItemDataRole.UserRole)
+            if stage is Stage.CALIBRATE:
+                self._sync_import_to_calibrate()
+                self.calibrate_page.refresh()
+            self.pages.setCurrentWidget(self.page_for[stage])
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt override
         self.video_page.cleanup()

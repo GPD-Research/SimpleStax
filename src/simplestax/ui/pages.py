@@ -67,6 +67,7 @@ class PlanPage(QWidget):
     """Lens and sensor in, exposure limit and frame counts out, updated as the fields change."""
 
     plan_changed = Signal(object)
+    target_changed = Signal(str)
     skip_requested = Signal()
 
     def __init__(self, resolve: Callable[[str], simbad.Target | None] = simbad.resolve) -> None:
@@ -157,6 +158,7 @@ class PlanPage(QWidget):
             self.lights,
         ):
             field.valueChanged.connect(self.refresh)
+        self.target.textChanged.connect(lambda text: self.target_changed.emit(text.strip()))
         self.target.returnPressed.connect(self.look_up_target)
         self.lookup_button.clicked.connect(self.look_up_target)
         self.manufacturer.currentTextChanged.connect(self._maker_changed)
@@ -177,6 +179,13 @@ class PlanPage(QWidget):
             return
         self.sensor_width.setValue(size.width_mm)
         self.sensor_height.setValue(size.height_mm)
+
+    def camera_label(self) -> str:
+        maker = self.manufacturer.currentText()
+        if not maker or maker == CUSTOM:
+            return ""
+        sensor_format = self.sensor_format.currentText()
+        return f"{maker} {sensor_format}".strip()
 
     def apply_camera(self, model: str) -> bool:
         """Pick the maker and format for an EXIF model string; False when the camera is unknown."""

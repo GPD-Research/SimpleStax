@@ -75,6 +75,7 @@ class ImportPage(QWidget):
         self._advanced = False
         self._worker: ImportWorker | None = None
         self._planning = False
+        self._plan_target = ""
 
         self.root = QLineEdit(str(self.library.root), readOnly=True)
         self.root.setToolTip("The folder SimpleStax files frames into, one sub-folder per night.")
@@ -186,10 +187,33 @@ class ImportPage(QWidget):
             and self._subject.engine in (Engine.PLANETARY, Engine.LUNAR_HDR)
         )
 
-    def apply_plan(self, focal_mm: float, f_number: float, exposure_s: float) -> None:
+    def apply_target(self, target: str) -> None:
+        """Transfer Plan's Target to Import's Subject unless the user already edited it."""
+        clean = target.strip()
+        auto_names = {
+            item.name for item in SUBJECTS if item.engine in (Engine.PLANETARY, Engine.LUNAR_HDR)
+        }
+        current = self.subject_name.currentText().strip()
+        if not current or current == self._plan_target or current in auto_names:
+            self.subject_name.setCurrentText(clean)
+            self._plan_target = clean
+        elif clean != self._plan_target:
+            # User typed a custom subject in Import; leave it editable and untouched.
+            self._plan_target = clean
+
+    def apply_plan(
+        self,
+        focal_mm: float,
+        f_number: float,
+        exposure_s: float | None = None,
+        target: str = "",
+    ) -> None:
         self.focal.setValue(focal_mm)
         self.f_number.setValue(f_number)
-        self.exposure.setCurrentText(shutter_label(exposure_s))
+        if exposure_s is not None:
+            self.exposure.setCurrentText(shutter_label(exposure_s))
+        if target:
+            self.apply_target(target)
 
     def needed_kinds(self) -> list[FrameKind]:
         if self.is_lights_only():
