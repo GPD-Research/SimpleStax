@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication
 
 from simplestax import __version__
 from simplestax.ui.main_window import MainWindow
+from simplestax.ui.theme import apply_theme
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -17,6 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("SimpleStax")
     app.setOrganizationName("GPD-Research")
     app.setDesktopFileName("simplestax")
+    apply_theme(app)
     window = MainWindow()
     window.show()
     return app.exec()

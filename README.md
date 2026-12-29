@@ -79,6 +79,9 @@ summer and a winter session never share darks.
   FFmpeg, LibRaw/`rawpy`, `astroalign`, Astropy/NumPy/SciPy, PySide6, SIMBAD), and a visual
   pipeline flowchart highlighting how each workflow hands data between SimpleStax's own
   preprocessing/stacking/finishing scripts and external engines.
+- UI theme: added a modern dark observatory theme (`Fusion` + `QPalette` + QSS) with rounded
+  buttons and inputs, sleek gradient sliders, pill-style sidebar navigation, dark preview frames,
+  and translucent dropdown menus and popups.
 
 ## Version 1.0.0-rc.2 (December 2026)
 
