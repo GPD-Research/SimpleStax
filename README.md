@@ -95,6 +95,8 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+## Version 1.0.0-rc.8 (December 2026)
+
 - **Shoot**: renamed the frame-count column to **Minimum Frames** and added a tip below the table
   recommending 10–15% extra frames to leave headroom for sharpness ranking and rejection.
 
