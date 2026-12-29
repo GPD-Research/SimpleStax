@@ -152,7 +152,7 @@ def _step_card(step: FlowStep) -> QFrame:
     )
     title = QLabel(step.title)
     title.setWordWrap(True)
-    title.setStyleSheet("font-weight: 600; background: transparent; border: none;")
+    title.setStyleSheet("color: #eef3fc; font-weight: 600; background: transparent; border: none;")
     detail = QLabel(step.detail)
     detail.setWordWrap(True)
     detail.setStyleSheet("color: #b7c2d6; font-size: 12px; background: transparent; border: none;")
