@@ -75,6 +75,10 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- Top bar: added an **About** dialog showing the app name, version, open-source credits (PSS,
+  FFmpeg, LibRaw/`rawpy`, `astroalign`, Astropy/NumPy/SciPy, PySide6, SIMBAD), and a visual
+  pipeline flowchart highlighting how each workflow hands data between SimpleStax's own
+  preprocessing/stacking/finishing scripts and external engines.
 - UI theme: added a modern dark observatory theme (`Fusion` + `QPalette` + QSS) with rounded
   buttons and inputs, sleek gradient sliders, pill-style sidebar navigation, dark preview frames,
   and translucent dropdown menus and popups.
