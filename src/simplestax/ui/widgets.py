@@ -94,6 +94,7 @@ class ExternalEditor:
     name: str
     command: tuple[str, ...]
     formats: frozenset[str]
+    file_forwarding: bool = False
 
 
 _KNOWN_EDITORS: tuple[tuple[str, str, str | None, frozenset[str]], ...] = (
@@ -101,7 +102,7 @@ _KNOWN_EDITORS: tuple[tuple[str, str, str | None, frozenset[str]], ...] = (
     ("Siril", "siril", "org.siril.Siril", frozenset({"fits", "tiff"})),
     ("GIMP", "gimp", "org.gimp.GIMP", frozenset({"fits", "tiff"})),
     ("RawTherapee", "rawtherapee", "com.rawtherapee.RawTherapee", frozenset({"tiff"})),
-    ("ART", "ART", None, frozenset({"tiff"})),
+    ("ART", "ART", "us.pixls.art.ART", frozenset({"tiff"})),
     ("Krita", "krita", "org.kde.krita", frozenset({"tiff"})),
     ("ASTAP", "astap", None, frozenset({"fits"})),
 )
@@ -130,6 +131,7 @@ def _flatpak_export(app_id: str) -> Path | None:
 def detect_external_editors(path: Path) -> list[ExternalEditor]:
     """Return installed image/astro editors that can open [path]."""
     fmt = _format_for(Path(path))
+    flatpak_bin = shutil.which("flatpak")
     found: list[ExternalEditor] = []
     for name, binary, flatpak_id, formats in _KNOWN_EDITORS:
         if fmt and fmt not in formats:
@@ -141,7 +143,17 @@ def detect_external_editors(path: Path) -> list[ExternalEditor]:
         if flatpak_id is not None:
             exported = _flatpak_export(flatpak_id)
             if exported is not None:
-                found.append(ExternalEditor(name, (str(exported),), formats))
+                if flatpak_bin is not None:
+                    found.append(
+                        ExternalEditor(
+                            name,
+                            (flatpak_bin, "run", "--file-forwarding", flatpak_id),
+                            formats,
+                            file_forwarding=True,
+                        )
+                    )
+                else:
+                    found.append(ExternalEditor(name, (str(exported),), formats))
     return found
 
 
@@ -150,9 +162,14 @@ def open_in_external_editor(path: Path, editor: ExternalEditor | None = None) ->
     target = Path(path).resolve()
     env = _system_env()
     if editor is not None:
+        args = (
+            [*editor.command, "@@", str(target), "@@"]
+            if editor.file_forwarding
+            else [*editor.command, str(target)]
+        )
         try:
             subprocess.Popen(
-                [*editor.command, str(target)],
+                args,
                 env=env,
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,

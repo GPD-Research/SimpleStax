@@ -277,6 +277,48 @@ def test_detect_external_editors_filters_by_format(monkeypatch, tmp_path):
     assert fits_names == ["Siril"]
 
 
+def test_detect_and_launch_flatpak_editors_use_file_forwarding(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from simplestax.ui.widgets import detect_external_editors, open_in_external_editor
+
+    stack_tif = tmp_path / "stack.tif"
+    stack_tif.write_bytes(b"tif")
+    monkeypatch.setattr(
+        "simplestax.ui.widgets.shutil.which",
+        lambda name: "/usr/bin/flatpak" if name == "flatpak" else None,
+    )
+    exports = {
+        "com.rawtherapee.RawTherapee": Path(
+            "/var/lib/flatpak/exports/bin/com.rawtherapee.RawTherapee"
+        ),
+        "us.pixls.art.ART": Path("/var/lib/flatpak/exports/bin/us.pixls.art.ART"),
+    }
+    monkeypatch.setattr("simplestax.ui.widgets._flatpak_export", lambda app_id: exports.get(app_id))
+
+    editors = detect_external_editors(stack_tif)
+    assert [ed.name for ed in editors] == ["RawTherapee", "ART"]
+    assert all(ed.file_forwarding for ed in editors)
+
+    launched = []
+    monkeypatch.setattr(
+        "simplestax.ui.widgets.subprocess.Popen",
+        lambda args, **_kwargs: launched.append(args),
+    )
+    assert open_in_external_editor(stack_tif, editors[0])
+    assert launched == [
+        [
+            "/usr/bin/flatpak",
+            "run",
+            "--file-forwarding",
+            "com.rawtherapee.RawTherapee",
+            "@@",
+            str(stack_tif.resolve()),
+            "@@",
+        ]
+    ]
+
+
 def test_finish_preview_deep_zoom_preserves_zoom_on_rerender(qapp, tmp_path):
     from simplestax.ui.finish_page import FinishPage
 
