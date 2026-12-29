@@ -164,25 +164,59 @@ def test_finish_page_viewer_and_reveal_links(qapp, tmp_path, monkeypatch):
     from PySide6.QtGui import QImage
 
     from simplestax.ui.finish_page import FinishPage
-    from simplestax.ui.widgets import ImageViewerDialog
+    from simplestax.ui.widgets import ExternalEditor, ImageViewerDialog
 
     tiff = tmp_path / "finished.tif"
     png = tmp_path / "finished.png"
+    stack_tif = tmp_path / "stack.tif"
+    stack_fits = tmp_path / "stack.fits"
     tiff.write_bytes(b"tif")
+    stack_tif.write_bytes(b"lin-tif")
+    write_fits(stack_fits, synthetic_stack())
     img = QImage(40, 30, QImage.Format.Format_RGB888)
     img.fill(0x808080)
     img.save(str(png))
 
+    darktable = ExternalEditor("Darktable", ("/usr/bin/darktable",), frozenset({"tiff"}))
+    siril = ExternalEditor("Siril", ("/usr/bin/siril",), frozenset({"fits", "tiff"}))
+
+    def fake_detect(path):
+        return [darktable] if path.suffix == ".tif" else [siril]
+
+    monkeypatch.setattr("simplestax.ui.finish_page.detect_external_editors", fake_detect)
+
     page = FinishPage()
+    page.set_stack({"fits": str(stack_fits), "tiff": str(stack_tif)}, "galaxy")
     page.handle_line(json.dumps({"result": {"tiff": str(tiff), "png": str(png)}}))
     page._update_buttons()
     assert page.view_button.isEnabled() and page.open_button.isEnabled()
-    assert 'href="reveal"' in page.status.text() and 'href="view"' in page.status.text()
+    html = page.status.text()
+    for target in (
+        'href="reveal:finished_tif"',
+        'href="reveal:finished_png"',
+        'href="reveal:stack_tif"',
+        'href="reveal:stack_fits"',
+        'href="view"',
+        'href="edit:stack_tif:0"',
+        'href="edit:stack_fits:0"',
+    ):
+        assert target in html
+    assert "Open in Darktable" in html and "Open in Siril" in html
 
     revealed = []
     monkeypatch.setattr("simplestax.ui.finish_page.reveal_in_file_manager", revealed.append)
-    page._link_clicked("reveal")
-    assert revealed == [tiff]
+    for key in ("finished_tif", "finished_png", "stack_tif", "stack_fits"):
+        page._link_clicked(f"reveal:{key}")
+    assert revealed == [tiff, png, stack_tif, stack_fits]
+
+    opened = []
+    monkeypatch.setattr(
+        "simplestax.ui.finish_page.open_in_external_editor",
+        lambda path, editor=None: opened.append((path, editor)) or True,
+    )
+    page._link_clicked("edit:stack_tif:0")
+    page._link_clicked("edit:stack_fits:0")
+    assert opened == [(stack_tif, darktable), (stack_fits, siril)]
 
     viewer = ImageViewerDialog(png, reveal_path=tiff)
     viewer.view.zoom_by(2.0)
@@ -193,6 +227,96 @@ def test_finish_page_viewer_and_reveal_links(qapp, tmp_path, monkeypatch):
     viewer.view.reset_100()
     assert viewer.view._zoom == pytest.approx(1.0)
     viewer.close()
+
+
+def test_finish_page_external_editor_fallback_when_none_detected(qapp, tmp_path, monkeypatch):
+    from simplestax.ui.finish_page import FinishPage
+
+    stack_fits = tmp_path / "stack.fits"
+    stack_tif = tmp_path / "stack.tif"
+    write_fits(stack_fits, synthetic_stack())
+    stack_tif.write_bytes(b"lin")
+    monkeypatch.setattr("simplestax.ui.finish_page.detect_external_editors", lambda _p: [])
+
+    page = FinishPage()
+    page.set_stack({"fits": str(stack_fits), "tiff": str(stack_tif)}, "galaxy")
+    page.handle_line(
+        json.dumps(
+            {
+                "result": {
+                    "tiff": str(tmp_path / "finished.tif"),
+                    "png": str(tmp_path / "finished.png"),
+                }
+            }
+        )
+    )
+    html = page.status.text()
+    assert 'href="edit:stack_tif:default"' in html
+    assert 'href="edit:stack_fits:default"' in html
+
+    opened = []
+    monkeypatch.setattr(
+        "simplestax.ui.finish_page.open_in_external_editor",
+        lambda path, editor=None: opened.append((path, editor)) or True,
+    )
+    page._link_clicked("edit:stack_tif:default")
+    page._link_clicked("edit:stack_fits:default")
+    assert opened == [(stack_tif, None), (stack_fits, None)]
+
+
+def test_detect_external_editors_filters_by_format(monkeypatch, tmp_path):
+    from simplestax.ui.widgets import detect_external_editors
+
+    installed = {"darktable": "/usr/bin/darktable", "siril": "/usr/bin/siril"}
+    monkeypatch.setattr("simplestax.ui.widgets.shutil.which", lambda name: installed.get(name))
+    monkeypatch.setattr("simplestax.ui.widgets._flatpak_export", lambda _app_id: None)
+
+    tiff_names = [ed.name for ed in detect_external_editors(tmp_path / "stack.tif")]
+    fits_names = [ed.name for ed in detect_external_editors(tmp_path / "stack.fits")]
+    assert tiff_names == ["Darktable", "Siril"]
+    assert fits_names == ["Siril"]
+
+
+def test_detect_and_launch_flatpak_editors_use_file_forwarding(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from simplestax.ui.widgets import detect_external_editors, open_in_external_editor
+
+    stack_tif = tmp_path / "stack.tif"
+    stack_tif.write_bytes(b"tif")
+    monkeypatch.setattr(
+        "simplestax.ui.widgets.shutil.which",
+        lambda name: "/usr/bin/flatpak" if name == "flatpak" else None,
+    )
+    exports = {
+        "com.rawtherapee.RawTherapee": Path(
+            "/var/lib/flatpak/exports/bin/com.rawtherapee.RawTherapee"
+        ),
+        "us.pixls.art.ART": Path("/var/lib/flatpak/exports/bin/us.pixls.art.ART"),
+    }
+    monkeypatch.setattr("simplestax.ui.widgets._flatpak_export", lambda app_id: exports.get(app_id))
+
+    editors = detect_external_editors(stack_tif)
+    assert [ed.name for ed in editors] == ["RawTherapee", "ART"]
+    assert all(ed.file_forwarding for ed in editors)
+
+    launched = []
+    monkeypatch.setattr(
+        "simplestax.ui.widgets.subprocess.Popen",
+        lambda args, **_kwargs: launched.append(args),
+    )
+    assert open_in_external_editor(stack_tif, editors[0])
+    assert launched == [
+        [
+            "/usr/bin/flatpak",
+            "run",
+            "--file-forwarding",
+            "com.rawtherapee.RawTherapee",
+            "@@",
+            str(stack_tif.resolve()),
+            "@@",
+        ]
+    ]
 
 
 def test_finish_preview_deep_zoom_preserves_zoom_on_rerender(qapp, tmp_path):

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, Qt, QUrl, Signal
@@ -69,6 +73,128 @@ def reveal_in_file_manager(path: Path) -> bool:
         )
         return True
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+
+def _system_env() -> dict[str, str]:
+    """Environment for external apps, without PyInstaller's bundled library path."""
+    env = os.environ.copy()
+    if "LD_LIBRARY_PATH_ORIG" in env:
+        orig = env.pop("LD_LIBRARY_PATH_ORIG")
+        if orig:
+            env["LD_LIBRARY_PATH"] = orig
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    elif getattr(sys, "frozen", False):
+        env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
+@dataclass(frozen=True)
+class ExternalEditor:
+    name: str
+    command: tuple[str, ...]
+    formats: frozenset[str]
+    file_forwarding: bool = False
+
+
+_KNOWN_EDITORS: tuple[tuple[str, str, str | None, frozenset[str]], ...] = (
+    ("Darktable", "darktable", "org.darktable.Darktable", frozenset({"tiff"})),
+    ("Siril", "siril", "org.siril.Siril", frozenset({"fits", "tiff"})),
+    ("GIMP", "gimp", "org.gimp.GIMP", frozenset({"fits", "tiff"})),
+    ("RawTherapee", "rawtherapee", "com.rawtherapee.RawTherapee", frozenset({"tiff"})),
+    ("ART", "ART", "us.pixls.art.ART", frozenset({"tiff"})),
+    ("Krita", "krita", "org.kde.krita", frozenset({"tiff"})),
+    ("ASTAP", "astap", None, frozenset({"fits"})),
+)
+
+
+def _format_for(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix in {".fits", ".fit", ".fts"}:
+        return "fits"
+    if suffix in {".tif", ".tiff"}:
+        return "tiff"
+    return ""
+
+
+def _flatpak_export(app_id: str) -> Path | None:
+    for root in (
+        Path("/var/lib/flatpak/exports/bin"),
+        Path.home() / ".local/share/flatpak/exports/bin",
+    ):
+        candidate = root / app_id
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def detect_external_editors(path: Path) -> list[ExternalEditor]:
+    """Return installed image/astro editors that can open [path]."""
+    fmt = _format_for(Path(path))
+    flatpak_bin = shutil.which("flatpak")
+    found: list[ExternalEditor] = []
+    for name, binary, flatpak_id, formats in _KNOWN_EDITORS:
+        if fmt and fmt not in formats:
+            continue
+        exe = shutil.which(binary)
+        if exe is not None:
+            found.append(ExternalEditor(name, (exe,), formats))
+            continue
+        if flatpak_id is not None:
+            exported = _flatpak_export(flatpak_id)
+            if exported is not None:
+                if flatpak_bin is not None:
+                    found.append(
+                        ExternalEditor(
+                            name,
+                            (flatpak_bin, "run", "--file-forwarding", flatpak_id),
+                            formats,
+                            file_forwarding=True,
+                        )
+                    )
+                else:
+                    found.append(ExternalEditor(name, (str(exported),), formats))
+    return found
+
+
+def open_in_external_editor(path: Path, editor: ExternalEditor | None = None) -> bool:
+    """Launch [editor] (or the system default app) on [path], detached from SimpleStax."""
+    target = Path(path).resolve()
+    env = _system_env()
+    if editor is not None:
+        args = (
+            [*editor.command, "@@", str(target), "@@"]
+            if editor.file_forwarding
+            else [*editor.command, str(target)]
+        )
+        try:
+            subprocess.Popen(
+                args,
+                env=env,
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            return False
+        return True
+    xdg = shutil.which("xdg-open")
+    if xdg is not None:
+        try:
+            subprocess.Popen(
+                [xdg, str(target)],
+                env=env,
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+        else:
+            return True
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
 
 
 MIN_ZOOM = 0.05

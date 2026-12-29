@@ -9,12 +9,13 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QProcess, Qt, QTimer
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QCursor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QSlider,
     QVBoxLayout,
@@ -26,10 +27,13 @@ from simplestax.output import read_fits
 from simplestax.stacking import engine_command, parse_engine_line
 from simplestax.stages import Stage
 from simplestax.ui.widgets import (
+    ExternalEditor,
     ImageViewerDialog,
     ProgressMeter,
     ZoomablePreview,
+    detect_external_editors,
     mark_next_step,
+    open_in_external_editor,
     reveal_in_file_manager,
 )
 
@@ -139,6 +143,8 @@ class FinishPage(QWidget):
         self.measurements: Measurements | None = None
         self.auto: FinishSettings | None = None
         self.result: dict | None = None
+        self._output_files: dict[str, Path] = {}
+        self._editors: dict[str, list[ExternalEditor]] = {}
         self._small: np.ndarray | None = None
         self._scale = 1
         self._process: QProcess | None = None
@@ -222,6 +228,7 @@ class FinishPage(QWidget):
     def set_stack(self, result: dict, subject_key: str) -> None:
         """Open a stack's linear FITS and choose the automatic settings for it."""
         self.stack, self.subject_key, self.result = result, subject_key, None
+        self._output_files, self._editors = {}, {}
         self.status.setText("")
         self.meter.set_fraction(0.1, "reading the stack")
         QApplication.processEvents()
@@ -305,6 +312,7 @@ class FinishPage(QWidget):
         }
         job_path.write_text(json.dumps(job, indent=2))
         self.result, self._error, self._buffer = None, "", b""
+        self._output_files, self._editors = {}, {}
         self.meter.set_fraction(0, "starting")
         process = QProcess(self)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
@@ -333,14 +341,84 @@ class FinishPage(QWidget):
             self._error = str(message["error"])
         elif "result" in message:
             self.result = message["result"]
-            tiff = Path(self.result["tiff"])
-            png = Path(self.result["png"])
-            self.status.setText(
-                f'Saved <a href="reveal">{escape(tiff.name)}</a> '
-                f'and <a href="view">{escape(png.name)}</a> '
-                f'(<a href="reveal">Show in file manager</a> · '
-                f'<a href="view">View full size</a>).'
+            self._output_files = self._collect_output_files()
+            self._editors = {
+                key: detect_external_editors(path)
+                for key, path in self._output_files.items()
+                if key in {"stack_tif", "stack_fits"}
+            }
+            self.status.setText(self._format_output_links())
+
+    def _collect_output_files(self) -> dict[str, Path]:
+        if not self.result:
+            return {}
+        tiff = Path(self.result["tiff"])
+        png = Path(self.result["png"])
+        files: dict[str, Path] = {"finished_tif": tiff, "finished_png": png}
+        stack_fits: Path | None = None
+        stack_tif: Path | None = None
+        if self.stack:
+            if "fits" in self.stack:
+                stack_fits = Path(self.stack["fits"])
+            if "tiff" in self.stack:
+                stack_tif = Path(self.stack["tiff"])
+            elif stack_fits is not None:
+                candidate = stack_fits.with_name("stack.tif")
+                if candidate.exists():
+                    stack_tif = candidate
+        else:
+            for key, name in (("stack_tif", "stack.tif"), ("stack_fits", "stack.fits")):
+                candidate = tiff.with_name(name)
+                if candidate.exists():
+                    if key == "stack_tif":
+                        stack_tif = candidate
+                    else:
+                        stack_fits = candidate
+        if stack_tif is not None:
+            files["stack_tif"] = stack_tif
+        if stack_fits is not None:
+            files["stack_fits"] = stack_fits
+        return files
+
+    def _editor_links(self, key: str) -> str:
+        editors = self._editors.get(key, [])
+        if not editors:
+            return f'<a href="edit:{key}:default">Open in external editor</a>'
+        first = escape(editors[0].name)
+        return (
+            f'<a href="edit:{key}:0">Open in {first}</a> · <a href="edit:{key}:menu">Open in…</a>'
+        )
+
+    def _format_output_links(self) -> str:
+        lines = ["Saved outputs:"]
+        finished_tif = self._output_files.get("finished_tif")
+        finished_png = self._output_files.get("finished_png")
+        if finished_tif is not None:
+            lines.append(
+                f"• <b>{escape(finished_tif.name)}</b> (16-bit finished) — "
+                '<a href="reveal:finished_tif">Show in file manager</a>'
             )
+        if finished_png is not None:
+            lines.append(
+                f"• <b>{escape(finished_png.name)}</b> (8-bit finished) — "
+                '<a href="reveal:finished_png">Show in file manager</a> · '
+                '<a href="view">View full size</a>'
+            )
+        stack_tif = self._output_files.get("stack_tif")
+        if stack_tif is not None:
+            lines.append(
+                f"• <b>{escape(stack_tif.name)}</b> (16-bit linear) — "
+                '<a href="reveal:stack_tif">Show in file manager</a> · '
+                f"{self._editor_links('stack_tif')}"
+            )
+        stack_fits = self._output_files.get("stack_fits")
+        if stack_fits is not None:
+            lines.append(
+                f"• <b>{escape(stack_fits.name)}</b> (32-bit linear) — "
+                '<a href="reveal:stack_fits">Show in file manager</a> · '
+                f"{self._editor_links('stack_fits')}"
+            )
+        return "<br>".join(lines)
 
     def _finished(self, *_args) -> None:
         self._read()
@@ -358,6 +436,42 @@ class FinishPage(QWidget):
             self.open_viewer()
         elif target == "reveal":
             self._open_folder()
+        elif target.startswith("reveal:"):
+            path = self._output_files.get(target.split(":", 1)[1])
+            if path is not None:
+                reveal_in_file_manager(path)
+        elif target.startswith("edit:"):
+            parts = target.split(":")
+            if len(parts) != 3:
+                return
+            _, key, choice = parts
+            path = self._output_files.get(key)
+            if path is None:
+                return
+            if choice == "default":
+                open_in_external_editor(path, None)
+            elif choice == "menu":
+                self._open_editor_menu(key, path)
+            elif choice.isdigit():
+                editors = self._editors.get(key, [])
+                index = int(choice)
+                if 0 <= index < len(editors):
+                    open_in_external_editor(path, editors[index])
+
+    def _open_editor_menu(self, key: str, path: Path) -> None:
+        menu = QMenu(self)
+        for editor in self._editors.get(key, []):
+            action = menu.addAction(f"Open in {editor.name}")
+            action.triggered.connect(
+                lambda _checked=False, p=path, ed=editor: open_in_external_editor(p, ed)
+            )
+        if self._editors.get(key):
+            menu.addSeparator()
+        default_action = menu.addAction("System default app")
+        default_action.triggered.connect(
+            lambda _checked=False, p=path: open_in_external_editor(p, None)
+        )
+        menu.exec(QCursor.pos())
 
     def open_viewer(self) -> None:
         if not self.result:
