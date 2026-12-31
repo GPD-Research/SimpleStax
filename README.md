@@ -95,6 +95,16 @@ summer and a winter session never share darks.
 
 ## Unreleased
 
+- **Planetary / Lunar video & Finish fixes**:
+  - **Finish**: allowed **Sky brightness** down to `0.00` (linear, no MTF stretch) and set
+    planetary/lunar auto-finish to `background=0.0` and `white=100.0` so small bright planets on
+    a dark sky are no longer blown out to pure white with boosted chromatic halos.
+  - **Video**: fixed case-sensitive Linux file filters so uppercase camera videos (`.MP4`, `.MOV`,
+    `.MTS`, `.SER`) appear without choosing "All files", and added **Target**, **Lens**, and
+    **Save to (Library…)** controls directly on the Video page.
+  - **Import**: clarified that the frame picker folder browser lists both RAW stills and video
+    clips.
+
 ## Version 1.0.0-rc.8 (December 2026)
 
 - **Shoot**: renamed the frame-count column to **Minimum Frames** and added a tip below the table

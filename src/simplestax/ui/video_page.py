@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QProcess, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
+    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -74,6 +75,35 @@ class VideoPage(QWidget):
         pick_row.addWidget(self.video_path, 1)
         pick_row.addWidget(self.browse_button)
 
+        self.target = QLineEdit()
+        self.target.setPlaceholderText("e.g. Saturn, Jupiter, Moon")
+        self.target.setToolTip(
+            "Optional target name used for the output stack folder and FITS header."
+        )
+        self.focal = QDoubleSpinBox(minimum=1, maximum=5000, value=500, suffix=" mm")
+        self.focal.setDecimals(1)
+        self.focal.setToolTip("Lens or telescope focal length used for this clip (optional).")
+        self.aperture = QDoubleSpinBox(minimum=0.7, maximum=64, value=6.3, prefix="f/")
+        self.aperture.setDecimals(1)
+        self.aperture.setToolTip("Lens or telescope aperture used for this clip (optional).")
+        self.library_path = QLineEdit(str(self.preferences.library_root), readOnly=True)
+        self.library_path.setToolTip(
+            "Library folder where stacked outputs (stacks/<Target>/...) are saved."
+        )
+        self.library_button = QPushButton("Library…")
+        self.library_button.setToolTip("Choose the top-level library folder for saving stacks.")
+        self.library_button.clicked.connect(self._pick_library)
+
+        meta_row = QHBoxLayout()
+        meta_row.addWidget(QLabel("Target"))
+        meta_row.addWidget(self.target, 1)
+        meta_row.addWidget(QLabel("Lens"))
+        meta_row.addWidget(self.focal)
+        meta_row.addWidget(self.aperture)
+        meta_row.addWidget(QLabel("Save to"))
+        meta_row.addWidget(self.library_path, 2)
+        meta_row.addWidget(self.library_button)
+
         self.keep_percent = KeepPercentControl(default=pss.STACK_PERCENT)
         self.keep_percent.setToolTip(
             "Percentage of the sharpest extracted frames that PSS keeps and stacks (1–100%). "
@@ -124,6 +154,7 @@ class VideoPage(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(heading)
         layout.addLayout(pick_row)
+        layout.addLayout(meta_row)
         layout.addLayout(action_row)
         layout.addWidget(self.meter)
         layout.addWidget(self.status)
@@ -134,8 +165,17 @@ class VideoPage(QWidget):
     def set_subject(self, current: Subject) -> None:
         self._subject = current
         self._pss = pss.find_executable()
+        self.library_path.setText(str(self.preferences.library_root))
         self.recommendation.setText(calibration_recommendation_note(current, 100))
         self._update_buttons()
+
+    def _pick_library(self) -> None:
+        chosen = QFileDialog.getExistingDirectory(
+            self, "Choose output library folder", str(self.preferences.library_root)
+        )
+        if chosen:
+            self.preferences.library_root = Path(chosen)
+            self.library_path.setText(chosen)
 
     def cleanup(self) -> None:
         if self._preview_dir is not None:
@@ -151,12 +191,15 @@ class VideoPage(QWidget):
         self.status.setText(f"Ready to extract frames from {path.name}.")
         self._update_buttons()
 
+    def video_file_filter(self) -> str:
+        patterns = " ".join(f"*{ext} *{ext.upper()}" for ext in VIDEO_SUFFIXES)
+        return f"Astrophotography videos ({patterns});;All files (*)"
+
     def _pick_video(self) -> None:
-        patterns = " ".join(f"*{ext}" for ext in VIDEO_SUFFIXES)
         current = self.video_path.text()
         start = str(Path(current).parent) if current else str(Path.home())
         chosen, _ = QFileDialog.getOpenFileName(
-            self, "Choose video", start, f"Astrophotography videos ({patterns});;All files (*)"
+            self, "Choose video", start, self.video_file_filter()
         )
         if chosen:
             self.set_video(Path(chosen))
@@ -238,12 +281,13 @@ class VideoPage(QWidget):
             return
         source = self._extracted["frames_dir"]
         workflow = self._subject.key if self._subject else "lunar"
-        subject_name = self._subject.name if self._subject else "Moon"
-        out = self._next_stack_folder(subject_name)
+        default_name = self._subject.name if self._subject else "Moon"
+        target_name = self.target.text().strip() or default_name
+        out = self._next_stack_folder(target_name)
         job = StackJob(
             groups=[FrameGroup("video", [source])],
             output=str(out),
-            subject=subject_name,
+            subject=target_name,
             workflow=workflow,
             stack_percent=self.keep_percent.value(),
         )

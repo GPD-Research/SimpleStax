@@ -150,6 +150,43 @@ def test_finish_page_loads_tweaks_and_resets(qapp, tmp_path):
     assert "finished.tif" in page.status.text()
 
 
+def test_finish_page_planetary_small_disc_stays_linear_without_purple_halo(qapp, tmp_path):
+    """A small planet on a dark sky must not clamp Sky brightness to 0.01 or clip at 99.98%."""
+    from simplestax.ui.finish_page import FinishPage
+
+    h, w = 200, 200
+    yy, xx = np.mgrid[0:h, 0:w]
+    r = np.hypot(yy - h / 2, xx - w / 2)
+    rng = np.random.default_rng(7)
+    rgb = np.full((3, h, w), 100.0, np.float32) + rng.normal(0, 1.0, (3, h, w)).astype(np.float32)
+    # Faint purple chromatic fringe at ~0.5% of planet brightness
+    fringe = (r >= 6) & (r < 12)
+    rgb[0, fringe] += 250.0
+    rgb[2, fringe] += 300.0
+    # Warm golden Saturn-sized disc (~110 pixels = 0.28% of frame)
+    disc = r < 6
+    rgb[0, disc] += 45000.0
+    rgb[1, disc] += 38000.0
+    rgb[2, disc] += 24000.0
+    # One brighter highlight pixel at centre
+    rgb[:, h // 2, w // 2] += np.array([10000.0, 9000.0, 6000.0], np.float32)
+
+    write_fits(tmp_path / "saturn.fits", rgb)
+    page = FinishPage()
+    page.set_stack({"fits": str(tmp_path / "saturn.fits")}, "planetary")
+
+    assert page.auto is not None
+    assert page.settings().background == 0.0
+    assert page.settings().white == 100.0
+
+    out = finish(rgb, page.settings(), page.measurements)
+    # Faint purple fringe must stay dark (not stretched to a neon halo)
+    assert float(out[:, fringe].max()) < 0.08
+    # Planet keeps its warm R > G > B colour instead of clipping all channels to 1.0
+    pr, pg, pb = out[:, h // 2, w // 2 + 2]
+    assert pr > pg > pb and pb < 0.85
+
+
 def test_finish_page_reports_an_unreadable_stack(qapp, tmp_path):
     from simplestax.ui.finish_page import FinishPage
 
