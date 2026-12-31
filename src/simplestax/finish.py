@@ -63,7 +63,7 @@ PRESETS = {
     "nebula": (0.25, 1.5, 0.6, 1.5, 0.0),  # OIII is teal; don't strip all of it
     "starfield": (0.18, 1.1, 1.0, 1.0, 0.0),
     "milkyway": (0.22, 1.3, 1.0, 1.5, 0.0),
-    "planetary": (None, 1.2, 0.0, 0.5, 1.5),
+    "planetary": (None, 1.2, 0.0, 0.5, 1.0),
     "lunar": (None, 1.0, 0.0, 0.5, 2.0),  # Saturation up gives the "mineral moon" colours
     "lunar_hdr": (
         None,
@@ -218,8 +218,11 @@ def auto_settings(rgb: np.ndarray, m: Measurements, subject: str = "") -> Finish
     if background is None:
         # A planet fills the "star" sample, so balancing it to white would bleach its colour;
         # the Moon is close to grey, so balancing it to white is what neutralises it.
+        # Keep tones linear (background=0.0) and map peak brightness without clipping (white=100.0)
+        # so small bright planets on a dark sky are never blown out by a deep-sky MTF stretch.
         settings.colour_balance = 1.0 if subject in ("lunar", "lunar_hdr") else 0.0
-        settings.background = round(levels(settings, m)[1], 3)
+        settings.background = 0.0
+        settings.white = 100.0
     else:
         settings.background = background
     small, step = sample(rgb)

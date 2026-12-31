@@ -83,11 +83,11 @@ CONTROLS = (
     Control(
         "background",
         "Sky brightness",
-        0.01,
+        0.0,
         0.5,
         0.01,
-        "Where the stretch puts the sky background on the display scale. Higher shows more faint "
-        "detail and more noise.",
+        "Where the stretch puts the sky background on the display scale. 0.00 keeps tones linear "
+        "(best for bright planets and the Moon); higher stretches faint deep-sky detail.",
     ),
     Control(
         "chroma_nr",

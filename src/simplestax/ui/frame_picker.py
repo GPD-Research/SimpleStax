@@ -130,9 +130,13 @@ class FramePicker(QDialog):
         self.resize(840, 560)
 
         self.folder = QLineEdit(readOnly=True)
-        self.folder.setToolTip("The folder whose raw frames are listed below.")
+        self.folder.setToolTip(
+            "The folder whose RAW frames and video clips (.MP4, .MOV, .MTS, .SER) are listed below."
+        )
         browse = QPushButton("Folder…")
-        browse.setToolTip("Open a different folder, e.g. the camera's memory card.")
+        browse.setToolTip(
+            "Pick a folder containing RAW frames or video clips (e.g. the camera's CLIP folder)."
+        )
         browse.clicked.connect(self._browse)
         folder_row = QHBoxLayout()
         folder_row.addWidget(self.folder, 1)

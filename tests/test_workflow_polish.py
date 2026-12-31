@@ -183,3 +183,21 @@ def test_finish_page_shows_actual_frame_count_summary(qapp, tmp_path):
         & Qt.TextInteractionFlag.TextSelectableByMouse
     )
     win.close()
+
+
+def test_video_page_uppercase_mp4_filter_and_target_output(qapp, preferences, tmp_path):
+    win = MainWindow(preferences)
+    win.subject_box.setCurrentIndex(win.subject_box.findData("planetary"))
+    vp = win.video_page
+
+    filt = vp.video_file_filter()
+    assert "*.mp4" in filt and "*.MP4" in filt
+    assert "*.mov" in filt and "*.MOV" in filt
+    assert "*.ser" in filt and "*.SER" in filt
+
+    assert vp.library_path.text() == str(preferences.library_root)
+    vp.target.setText("Saturn")
+    folder = vp._next_stack_folder(vp.target.text().strip())
+    assert folder.parent.name == "Saturn"
+    assert folder.parent.parent.name == "stacks"
+    win.close()
